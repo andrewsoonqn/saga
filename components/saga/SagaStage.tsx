@@ -661,25 +661,65 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
 
               <div className="rounded-xl border border-[#323639] bg-[#151719] p-4">
                 <p className="text-xs font-medium text-[#8A9094]">Generated walkthrough steps</p>
-                <ol className="mt-3 flex flex-col gap-3">
-                  {[
-                    { title: "Start in draft-only mode", detail: "Highlight Publish Live and explain that changes stay in draft until approved.", target: "publish-live-btn" },
-                    { title: "Turn on auto-draft replies", detail: "Toggle Auto-draft replies on and confirm the observed state change.", target: "auto-draft-switch" },
-                    { title: "Check the external email guardrail", detail: "Switch to Inbox and spotlight an external thread held for human approval.", target: "preview-external-row" },
-                  ].map((item, index) => (
-                    <li key={item.target} className="flex items-start gap-3">
-                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#2C3034] text-[11px] font-medium leading-none tabular-nums text-[#F5F6F4]">
-                        {index + 1}
+                <ol className="mt-3 flex flex-col gap-3.5">
+                  <li className="flex items-start gap-3">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#2C3034] text-[11px] font-medium leading-none tabular-nums text-[#F5F6F4]">
+                      1
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium leading-[20px] text-[#F5F6F4]">Start in draft-only mode</p>
+                      <p className="mt-0.5 text-[12px] leading-[17px] text-[#8A9094]">
+                        Highlight Publish Live and explain that changes stay in draft until approved.
+                      </p>
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="shrink-0 rounded-lg border border-[#393D40] bg-[#EFEFED] px-2.5 py-1.5 shadow-sm"
+                    >
+                      <span className="inline-flex items-center rounded-[5px] bg-[#1D2024] px-2 py-0.5 text-[10px] font-medium text-[#F7F7F5] ring-1 ring-[#426FC7]">
+                        Publish Live
                       </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-[13px] font-medium leading-[20px] text-[#F5F6F4]">{item.title}</p>
-                          <span className="rounded bg-[#202326] px-1.5 py-0.5 font-mono text-[11px] text-[#9DB8EE]">{item.target}</span>
-                        </div>
-                        <p className="mt-0.5 text-[12px] leading-[17px] text-[#8A9094]">{item.detail}</p>
-                      </div>
-                    </li>
-                  ))}
+                    </div>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#2C3034] text-[11px] font-medium leading-none tabular-nums text-[#F5F6F4]">
+                      2
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium leading-[20px] text-[#F5F6F4]">Turn on auto-draft replies</p>
+                      <p className="mt-0.5 text-[12px] leading-[17px] text-[#8A9094]">
+                        Toggle Auto-draft replies on and confirm the observed state change.
+                      </p>
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="flex shrink-0 items-center gap-2 rounded-lg border border-[#393D40] bg-[#EFEFED] px-2.5 py-1.5 shadow-sm"
+                    >
+                      <span className="text-[10px] font-medium text-[#22252A]">Auto-draft</span>
+                      <span className="relative inline-flex h-[14px] w-[24px] items-center rounded-full bg-[#2F7D4E] p-[2px] ring-1 ring-[#426FC7]">
+                        <span className="ml-auto size-[10px] rounded-full bg-white shadow-xs" />
+                      </span>
+                    </div>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#2C3034] text-[11px] font-medium leading-none tabular-nums text-[#F5F6F4]">
+                      3
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium leading-[20px] text-[#F5F6F4]">Check the external email guardrail</p>
+                      <p className="mt-0.5 text-[12px] leading-[17px] text-[#8A9094]">
+                        Switch to Inbox and spotlight an external thread held for human approval.
+                      </p>
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="shrink-0 rounded-lg border border-[#393D40] bg-[#EFEFED] px-2 py-1.5 shadow-sm"
+                    >
+                      <span className="inline-flex items-center rounded-full bg-[#E7DEC1] px-2 py-0.5 text-[10px] font-medium text-[#755A1A] ring-1 ring-[#426FC7]">
+                        Held for approval
+                      </span>
+                    </div>
+                  </li>
                 </ol>
               </div>
 
@@ -693,7 +733,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                     },
                     {
                       q: "Can Saga publish Inbox rules on its own?",
-                      a: "No. Publish Live is guarded by data-agent-confirm, so Saga pauses for explicit human confirmation before saving.",
+                      a: "No. Publish Live requires explicit human confirmation in the UI before any rule change is saved.",
                     },
                     {
                       q: "What if a visitor asks a question mid-tour?",
