@@ -39,7 +39,7 @@ You are the main orchestrator. Own the clock, `SPEC.md`, integration, Cloud Run 
 
 ### Exact model specs (`delegate_task`)
 
-- **Bounded implementation workers (fast):** `providerInstanceId: "acpRegistry_devin"`, `model: "swe-2-1-medium"` (`options: { mode: "accept-edits", thought_level: "medium", speed: "ultrafast" }`) — or Cloud SWE 2.1 via `providerInstanceId: "acpRegistry_devin_cloud"`, `model: "default"` (`options: { devin_version: "devin-swe21-medium" }` or `"devin-swe21-lightning-medium"`).
+- **Bounded implementation workers (fast):** `providerInstanceId: "acpRegistry_devin"`, `model: "swe-2-1-medium"` (`options: { mode: "accept-edits", thought_level: "medium", speed: "standard" }`) — or Cloud SWE 2.1 via `providerInstanceId: "acpRegistry_devin_cloud"`, `model: "default"` (`options: { devin_version: "devin-swe21-medium" }`).
 - **Complex build / integration / architecture:** `providerInstanceId: "pi"`, `model: "openai-codex/gpt-6.2-sol"` (or `acpRegistry_devin` → `fusion-gpt-6-2-sol-high-sidekick-swe-2-1-medium`).
 - **Initial UI design pass (with reference):** `providerInstanceId: "antigravity"`, `model: "claude-opus-5-5"`.
 - **Visual judgment / orchestration / reviews:** `providerInstanceId: "antigravity"`, `model: "gemini-4-neon"`.

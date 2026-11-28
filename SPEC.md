@@ -1,24 +1,28 @@
 # Saga
 
-## Tonight's Build Cut (Lock by Min 20)
+## Tonight's Build Cut (Locked)
 
-> Fill this section during initialization so all workers build against one locked cut.
-
-- **Setup owner:** _TBD (e.g., Founder / GTM / Product Engineer)_
-- **Visitor:** _TBD (e.g., B2B buyer / trial user)_
-- **Use case & feature path:** _TBD_
-- **Problem statement:** _When [person] tries to [task], [current friction]; Saga lets them [visible outcome]._
-- **Pitch first line:** _TBD_
-- **Exact action judge sees in first 30s:** _TBD_
-- **Demo target app:** _TBD (controlled sample app mounted inside Saga shell vs. existing repo)_
-- **Screens & named safe targets:** _TBD_
+- **Setup owner:** Founder / Product Lead shipping a new feature preview (provides real UI components + `brief.md` + `manifest.ts`).
+- **Visitor:** New user or B2B buyer evaluating the feature live without waiting for a sales call or watching a passive Loom video.
+- **Problem statement:** *When a visitor tries to understand a new product feature, they either watch a passive video or get dropped into a complex settings screen; Saga walks them through the live UI by voice, takes spoken detours to show answers on screen, and earns trust by pausing before irreversible actions.*
+- **Pitch first line:** *"Don't send another stale Loom or a talking FAQ—Saga joins your visitor in a live Meet-style session, operates your real product UI while explaining it, detours to show answers on screen, and resumes right where it left off."*
+- **Exact action judge sees in first 30s:** Visitor clicks *Join Demo* → Saga speaks, draws a live visual spotlight/arrow onto the product UI, switches tabs, toggles a real `@ui-sdk/react` switch, and confirms only after observing the real UI state change.
+- **Outer stage (Saga):** Google Meet-style shell with a browser-inside-a-browser product viewport (left ~75%), live agent tile + visible walkthrough checklist + provider switcher (right ~25%), bottom bar (Start/End, Mute/Unmute, Reset, no-mic text/chip fallback), plus **live visual annotations (spotlight/arrow callouts)** and integrated inline cards (e.g., confirmation / generative summary card).
+- **Inner demo target (`demos/feature-preview/product/`):** Ultra-simple 2-tab **AI Inbox Rules** feature preview built on `@ui-sdk/react` + `shadcn` (2-second judge comprehension), wired with both `@ui-sdk/react/agent`'s `createAgent` (for Saga's voice loop in all browsers) and `registerTools(agent, { allow })` (live **WebMCP** registration when `document.modelContext` is present):
+  - **Tab 1 (`rules` — Rules):** Switch `Auto-draft replies`, Switch `Require approval for external emails`, Button `Publish Live` (gated with `data-agent-confirm` so Saga must ask human confirmation).
+  - **Tab 2 (`preview` — Preview):** 3 sample emails whose live outcome badges (`Auto-draft` vs. `Held for approval`) update immediately when a rule switch changes.
+- **Guided walkthrough + live detour:**
+  1. `rules`: Spotlight *Auto-draft replies* and explain narrow draft-only defaults.
+  2. `rules`: Toggle *Auto-draft replies* ON (observed UI state returned) and show *Require approval for external emails* stays ON.
+  3. `preview`: Switch to *Preview* to prove how external vs. internal emails are handled.
+  - **Mid-tour detour:** Visitor interrupts (*"Wait—will this email external clients by mistake? And can you publish this live?"*). Checklist marks **Detour (remaining steps preserved)** → Saga jumps to `preview` to spotlight the held external email, attempts `Publish Live` → triggers `data-agent-confirm` human approval card → asks to resume the remaining walkthrough step.
 - **Voice providers (all 3 tracks):**
   1. **OpenAI Realtime** (primary for MVP at min 60, WebRTC + ephemeral token)
   2. **ElevenLabs Realtime** (adapter wired to same action contract)
   3. **Inworld Realtime** (adapter wired to same action contract)
-- **Out of scope tonight:** Arbitrary URL/repo ingestion, real external mutations/invites, multi-tenant auth, test suites.
-- **Fallback:** Controlled 2–3 screen product mounted directly inside Saga's Next.js shell.
-- **Minute-60 proof:** Live spoken request visibly navigates or highlights a real product element and returns observed UI state to Saga.
+- **Out of scope tonight:** Live arbitrary repo ingestion, external third-party URL embedding, real email/invite mutations, auth/accounts, test suites.
+- **Fallback:** Keep the 2-tab controlled product mounted directly in Next.js; cut decorative overlays before cutting live speech-to-UI.
+- **Minute-60 proof:** Live spoken request (OpenAI Realtime) visibly navigates or highlights a real `@ui-sdk/react` control and returns observed `{ ok, screenId, detail }` before Saga speaks confirmation.
 
 ## Frontend ↔ Voice Action Contract (Starter)
 

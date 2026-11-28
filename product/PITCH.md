@@ -1,10 +1,10 @@
 # Saga — Pitch & Shot List
 
-## Problem statement (lock by Min 15)
-> When [person] tries to [task], [current friction]; Saga lets them [visible outcome].
+## Problem statement (locked)
+> When a visitor tries to understand a new product feature, they either watch a passive video or get dropped into a complex settings screen; Saga walks them through the live UI by voice, takes spoken detours to show answers on screen, and earns trust by pausing before irreversible actions.
 
 ## First line of pitch
-_TBD_
+> Don't send another stale Loom or a talking FAQ—Saga joins your visitor in a live Meet-style session, operates your real product UI while explaining it, detours to show answers on screen, and resumes right where it left off.
 
 ## Differentiator (judge sees in first 30s)
 - **Obvious AI build to beat:** A talking FAQ or canned slide tour.
