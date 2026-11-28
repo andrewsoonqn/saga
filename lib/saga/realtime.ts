@@ -124,7 +124,7 @@ export function sagaClientInstructions(demoSlug?: string, customInstructions?: s
     "2. Highlight auto-draft-switch, then click auto-draft-switch to enable auto-draft replies if not already enabled. Confirm the observed result.",
     '3. Navigate to preview and highlight preview-external-row with the label "External email is held for approval". Explain that customer and investor emails stay held for approval.',
     "Only after step 3, ask if the visitor has any questions or wants to publish the rules live.",
-    "If the visitor clearly interrupts with a question, call start_detour, answer by driving the UI, and offer to resume the remaining steps. Call resume_tour only if they accept, then continue where you left off.",
+    "ONLY call start_detour if the visitor explicitly speaks or types a real question mid-walkthrough. NEVER call start_detour on silence, background noise, or before the visitor speaks. When answering a real detour, drive the UI, then offer to resume and call resume_tour only if they accept.",
     "PACE: Call at most ONE UI tool (navigate, highlight, or click) per speaking turn. After receiving the tool result, speak 1-2 short, warm sentences explaining what changed on screen BEFORE calling the next tool. Never chain multiple UI actions silently before speaking.",
     "Wait for each tool result before continuing or confirming an action. Only claim success when the observed tool result has ok=true. If ok=false, report the exact failure plainly. Never fabricate a UI action.",
     "Before publishing or taking an irreversible, external-facing, or human-approved action, ask for explicit approval. If approval is refused or not given in the UI, do not retry or claim success.",
@@ -368,11 +368,11 @@ class WebRTCToolPacing {
   }
 
   waitForPlayback(): Promise<void> | undefined {
-    if (this.isAgentSpeaking || this.isOutputPlaying) return this.wait(2000, true);
+    if (this.isAgentSpeaking || this.isOutputPlaying) return this.wait(7000, true);
   }
 
   waitForVisualBeat(): Promise<void> {
-    return this.wait(350, false);
+    return this.wait(450, false);
   }
 
   reset(): void {
@@ -399,12 +399,31 @@ async function handleOaiFunctionCall(
   dc: RTCDataChannel | null | undefined,
   context: AdapterContext,
   isCurrent: () => boolean,
-  pacing: WebRTCToolPacing
+  pacing: WebRTCToolPacing,
+  allowDetour = true
 ) {
   const name = stringValue(event.name);
   const callId = stringValue(event.call_id);
 
   if (!name || !callId) {
+    return;
+  }
+
+  if (name === "start_detour" && !allowDetour) {
+    const screen = context.bridge.get_screen_state();
+    sendJson(dc, {
+      type: "conversation.item.create",
+      item: {
+        type: "function_call_output",
+        call_id: callId,
+        output: JSON.stringify({
+          ok: false,
+          screenId: screen.screenId,
+          detail: "No visitor question was received yet. Do not detour; continue the guided walkthrough.",
+        }),
+      },
+    });
+    sendJson(dc, { type: "response.create" });
     return;
   }
 
@@ -607,6 +626,7 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
   private generation = 0;
   private autoStepIndex = 1;
   private autoAdvanceTimer: number | null = null;
+  private hasVisitorQuestion = false;
   private readonly toolPacing = new WebRTCToolPacing();
 
   constructor(private readonly context: AdapterContext) {}
@@ -779,11 +799,17 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
     }
 
     this.toolPacing.observe(event.type);
+    if (event.type === "conversation.item.input_audio_transcription.completed") {
+      const spoken = stringValue(event.transcript);
+      if (spoken && spoken.split(/\s+/).length >= 2 && spoken.length >= 6) {
+        this.hasVisitorQuestion = true;
+      }
+    }
     handleOaiTranscriptEvent(event, context);
     handleOaiErrorEvent(event, context);
 
     if (isCurrent() && event.type === "response.function_call_arguments.done") {
-      await handleOaiFunctionCall(event, dc, context, isCurrent, this.toolPacing);
+      await handleOaiFunctionCall(event, dc, context, isCurrent, this.toolPacing, this.hasVisitorQuestion);
     }
   }
 
@@ -794,6 +820,7 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
       this.autoAdvanceTimer = null;
     }
     this.autoStepIndex = 1;
+    this.hasVisitorQuestion = false;
     this.toolPacing.reset();
     this.stopMicMeter?.();
     this.stopMicMeter = undefined;
@@ -826,6 +853,11 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
     if (!text.trim()) {
       return;
     }
+    this.hasVisitorQuestion = true;
+    if (this.autoAdvanceTimer) {
+      window.clearTimeout(this.autoAdvanceTimer);
+      this.autoAdvanceTimer = null;
+    }
     if (!sendOaiTextMessage(this.session?.dc, text)) {
       throw new Error("OpenAI realtime session is not connected.");
     }
@@ -840,6 +872,7 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
   private generation = 0;
   private autoStepIndex = 1;
   private autoAdvanceTimer: number | null = null;
+  private hasVisitorQuestion = false;
   private readonly toolPacing = new WebRTCToolPacing();
 
   constructor(private readonly context: AdapterContext) {}
@@ -978,11 +1011,17 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
     }
 
     this.toolPacing.observe(event.type);
+    if (event.type === "conversation.item.input_audio_transcription.completed") {
+      const spoken = stringValue(event.transcript);
+      if (spoken && spoken.split(/\s+/).length >= 2 && spoken.length >= 6) {
+        this.hasVisitorQuestion = true;
+      }
+    }
     handleOaiTranscriptEvent(event, context);
     handleOaiErrorEvent(event, context);
 
     if (isCurrent() && event.type === "response.function_call_arguments.done") {
-      await handleOaiFunctionCall(event, dc, context, isCurrent, this.toolPacing);
+      await handleOaiFunctionCall(event, dc, context, isCurrent, this.toolPacing, this.hasVisitorQuestion);
     }
   }
 
@@ -993,6 +1032,7 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
       this.autoAdvanceTimer = null;
     }
     this.autoStepIndex = 1;
+    this.hasVisitorQuestion = false;
     this.toolPacing.reset();
     cleanupWebRTCAudioSession(this.session);
     this.session = null;

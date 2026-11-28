@@ -719,14 +719,14 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                     {!isLast ? (
                       <span
                         aria-hidden="true"
-                        className={`absolute left-[10px] top-[24px] bottom-[2px] w-px ${
+                        className={`absolute left-[9.5px] top-[23px] bottom-[3px] w-px ${
                           isDone ? "bg-[#8FD3A8]/50" : "bg-white/12"
                         }`}
                       />
                     ) : null}
                     <span
                       aria-hidden="true"
-                      className={`mt-0.5 grid size-[21px] shrink-0 place-items-center rounded-full text-[11px] font-medium transition-colors ${
+                      className={`flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-medium leading-none tabular-nums transition-colors ${
                         isDone
                           ? "bg-[#8FD3A8]/18 text-[#8FD3A8] ring-1 ring-[#8FD3A8]/40"
                           : isActive
@@ -734,11 +734,11 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                             : "bg-[#151719] text-[#7E858A] ring-1 ring-white/14"
                       }`}
                     >
-                      {isDone ? <Check className="size-3 stroke-[2.5]" /> : index + 1}
+                      {isDone ? <Check className="size-3 stroke-[2.5]" /> : <span className="-translate-y-[0.5px]">{index + 1}</span>}
                     </span>
-                    <div className="min-w-0 pt-[1px]">
+                    <div className="min-w-0">
                       <p
-                        className={`text-[13px] leading-[18px] ${
+                        className={`text-[13px] leading-[20px] ${
                           isActive
                             ? "font-medium text-[#F5F6F4]"
                             : isDone

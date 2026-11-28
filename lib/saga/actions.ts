@@ -91,7 +91,7 @@ export const SAGA_TOOL_DEFINITIONS = [
     type: "function",
     name: "start_detour",
     description:
-      "Mark that the visitor interrupted the guided walkthrough with a question. This preserves the current and remaining tour steps while Saga answers the detour.",
+      "ONLY call this if the visitor explicitly spoke or typed a real question that interrupts the guided walkthrough. NEVER call this on silence, background noise, or at the start of the session.",
     parameters: {
       type: "object",
       properties: {
