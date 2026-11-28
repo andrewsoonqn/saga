@@ -57,6 +57,7 @@ export type SagaRealtimeConnectOptions = {
   onStatus?: (status: SagaRealtimeStatus, detail?: string) => void;
   onTranscript?: (event: SagaTranscriptEvent) => void;
   onToolEvent?: (event: SagaToolEvent) => void;
+  onAudioLevel?: (level: number) => void;
 };
 
 export interface RealtimeProviderAdapter {
@@ -75,6 +76,7 @@ type AdapterContext = {
   onStatus: (status: SagaRealtimeStatus, detail?: string) => void;
   onTranscript: (event: SagaTranscriptEvent) => void;
   onToolEvent: (event: SagaToolEvent) => void;
+  onAudioLevel?: (level: number) => void;
 };
 
 type SessionResponse = Record<string, unknown> & {
@@ -98,6 +100,7 @@ function normalizeContext(options: SagaRealtimeConnectOptions): AdapterContext {
     onStatus: options.onStatus ?? noopStatus,
     onTranscript: options.onTranscript ?? noopTranscript,
     onToolEvent: options.onToolEvent ?? noopToolEvent,
+    onAudioLevel: options.onAudioLevel,
   };
 }
 
@@ -405,29 +408,96 @@ function handleOaiErrorEvent(event: Record<string, unknown>, context: AdapterCon
   context.onTranscript({ role: "system", text: message, final: true });
 }
 
+function openAudioContext(): AudioContext | null {
+  try {
+    const audioContext = new AudioContext();
+    void audioContext.resume().catch(() => undefined);
+    return audioContext;
+  } catch {
+    return null;
+  }
+}
+
+function observeRms(analyser: AnalyserNode, sample: (rms: number, now: number) => void, interval = 0) {
+  const samples = new Float32Array(analyser.fftSize);
+  let lastSample = -Infinity;
+  const tick = (now: number) => {
+    frame = requestAnimationFrame(tick);
+    if (now - lastSample < interval) return;
+    lastSample = now;
+    analyser.getFloatTimeDomainData(samples);
+    let sum = 0;
+    for (const value of samples) sum += value * value;
+    sample(Math.sqrt(sum / samples.length), now);
+  };
+  let frame = requestAnimationFrame(tick);
+  return () => cancelAnimationFrame(frame);
+}
+
+function observeOutputLevel(analyser: AnalyserNode, onLevel: (level: number) => void) {
+  let previousLevel = 0;
+  return observeRms(analyser, (rms) => {
+    const level = Math.min(1, Math.round(rms * 500) / 100);
+    if (level !== previousLevel) {
+      previousLevel = level;
+      onLevel(level);
+    }
+  }, 60);
+}
+
+function observeStream(
+  audioContext: AudioContext,
+  stream: MediaStream,
+  observe: (analyser: AnalyserNode) => () => void
+) {
+  try {
+    const source = audioContext.createMediaStreamSource(stream);
+    const analyser = audioContext.createAnalyser();
+    source.connect(analyser);
+    const stop = observe(analyser);
+    return () => {
+      stop();
+      source.disconnect();
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 type WebRTCAudioSession = {
   pc: RTCPeerConnection;
   dc: RTCDataChannel | null;
   audio: HTMLAudioElement | null;
   micStream: MediaStream | null;
   micTrack: MediaStreamTrack | null;
+  stopOutputMeter?: () => void;
 };
 
 function createWebRTCAudioSession(
   iceServers: RTCIceServer[] | undefined,
   microphone: Awaited<ReturnType<typeof getMicrophoneTrack>>,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  audioContext: AudioContext | null,
+  onAudioLevel?: (level: number) => void
 ): WebRTCAudioSession {
   const micStream = microphone?.stream ?? null;
   let session: WebRTCAudioSession | null = null;
   try {
     const pc = new RTCPeerConnection(iceServers?.length ? { iceServers } : undefined);
-    session = { pc, dc: null, audio: null, micStream, micTrack: microphone?.track ?? null };
-    const audio = session.audio = createRemoteAudioElement();
+    const rtcSession: WebRTCAudioSession = { pc, dc: null, audio: null, micStream, micTrack: microphone?.track ?? null };
+    session = rtcSession;
+    const audio = rtcSession.audio = createRemoteAudioElement();
     pc.ontrack = (event) => {
-      if (!isCurrent()) return;
-      audio.srcObject = event.streams[0] ?? null;
+      if (!isCurrent() || event.track.kind !== "audio") return;
+      const stream = event.streams[0] ?? new MediaStream([event.track]);
+      audio.srcObject = stream;
       void audio.play().catch(() => undefined);
+      rtcSession.stopOutputMeter?.();
+      if (audioContext && onAudioLevel) {
+        rtcSession.stopOutputMeter = observeStream(audioContext, stream, (analyser) =>
+          observeOutputLevel(analyser, onAudioLevel));
+        onAudioLevel(0);
+      }
     };
     if (microphone) {
       pc.addTrack(microphone.track, microphone.stream);
@@ -454,6 +524,7 @@ function cleanupWebRTCAudioSession(session: WebRTCAudioSession | null) {
   try {
     session.pc.close();
   } catch {}
+  session.stopOutputMeter?.();
   session.micStream?.getTracks().forEach((track) => track.stop());
   cleanupRemoteAudio(session.audio);
 }
@@ -462,6 +533,14 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
   readonly provider = "openai" as const;
 
   private session: WebRTCAudioSession | null = null;
+  private audioContext: AudioContext | null = null;
+  private stopMicMeter?: () => void;
+  private isAgentSpeaking = false;
+  private isOutputPlaying = false;
+  private isResponseActive = false;
+  private interrupted = false;
+  private speechStartedAt: number | null = null;
+  private lastMicSample = -Infinity;
   private generation = 0;
 
   constructor(private readonly context: AdapterContext) {}
@@ -474,6 +553,7 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
     try {
       context.onStatus("connecting");
       if (!isCurrent()) return;
+      this.audioContext = openAudioContext();
       const sessionConfig = await requestRealtimeSession({
         provider: "openai",
         demoSlug: this.context.demoSlug,
@@ -490,8 +570,14 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
         microphone?.stream.getTracks().forEach((track) => track.stop());
         return;
       }
-      const { pc, dc, micTrack } = this.session = createWebRTCAudioSession(undefined, microphone, isCurrent);
+      const { pc, dc, micTrack } = this.session = createWebRTCAudioSession(
+        undefined, microphone, isCurrent, this.audioContext, context.onAudioLevel
+      );
       if (!dc) throw new Error("Could not create the realtime data channel.");
+      if (this.audioContext && microphone) {
+        this.stopMicMeter = observeStream(this.audioContext, microphone.stream, (analyser) =>
+          observeRms(analyser, (rms, now) => this.checkInterruption(rms, now, microphone.track, dc, context)));
+      }
       dc.onmessage = (message) => {
         if (isCurrent()) void this.handleDataChannelMessage(message, dc, context, isCurrent);
       };
@@ -547,6 +633,24 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
     }
   }
 
+  private checkInterruption(rms: number, now: number, track: MediaStreamTrack, dc: RTCDataChannel, context: AdapterContext) {
+    if (now - this.lastMicSample > 100) this.speechStartedAt = null;
+    this.lastMicSample = now;
+    if (this.interrupted || (!this.isAgentSpeaking && !this.isOutputPlaying) || !track.enabled || track.muted || rms <= 0.045) {
+      this.speechStartedAt = null;
+      return;
+    }
+    this.speechStartedAt ??= now;
+    if (now - this.speechStartedAt < 1200 || dc.readyState !== "open") return;
+
+    if (this.isResponseActive || this.isAgentSpeaking) sendJson(dc, { type: "response.cancel" });
+    // Playback can outlast response.done, so clear queued audio even if generation ended.
+    sendJson(dc, { type: "output_audio_buffer.clear" });
+    this.interrupted = true;
+    this.speechStartedAt = null;
+    context.onStatus("connected", "Interrupted by visitor");
+  }
+
   private async handleDataChannelMessage(
     message: MessageEvent<string>,
     dc: RTCDataChannel,
@@ -555,6 +659,27 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
   ) {
     const event = parseEventData(message.data);
     if (!event) {
+      return;
+    }
+
+    if (event.type === "response.created") {
+      this.isResponseActive = true;
+      this.interrupted = false;
+    } else if (event.type === "response.audio.delta" || event.type === "response.output_audio.delta") {
+      this.isAgentSpeaking = true;
+    } else if (event.type === "output_audio_buffer.started") {
+      this.isOutputPlaying = true;
+    } else if (event.type === "response.done") {
+      this.isResponseActive = false;
+      this.isAgentSpeaking = false;
+      if (!this.isOutputPlaying) this.speechStartedAt = null;
+    } else if (event.type === "output_audio_buffer.stopped" || event.type === "output_audio_buffer.cleared") {
+      this.isAgentSpeaking = false;
+      this.isOutputPlaying = false;
+      this.speechStartedAt = null;
+    } else if (event.type === "error" && this.interrupted &&
+      (event.error as { code?: string } | null)?.code === "response_cancel_not_active") {
+      // Generation can finish between the mic sample and the server receiving cancel.
       return;
     }
 
@@ -568,8 +693,19 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
 
   private cleanup(): void {
     this.generation++;
+    this.stopMicMeter?.();
+    this.stopMicMeter = undefined;
+    this.isAgentSpeaking = false;
+    this.isOutputPlaying = false;
+    this.isResponseActive = false;
+    this.interrupted = false;
+    this.speechStartedAt = null;
+    this.lastMicSample = -Infinity;
     cleanupWebRTCAudioSession(this.session);
     this.session = null;
+    void this.audioContext?.close().catch(() => undefined);
+    this.audioContext = null;
+    this.context.onAudioLevel?.(0);
   }
 
   disconnect(): void {
@@ -580,6 +716,7 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
   setMuted(muted: boolean): void {
     if (this.session?.micTrack) {
       this.session.micTrack.enabled = !muted;
+      this.speechStartedAt = null;
     }
   }
 
@@ -597,6 +734,7 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
   readonly provider = "inworld" as const;
 
   private session: WebRTCAudioSession | null = null;
+  private audioContext: AudioContext | null = null;
   private generation = 0;
 
   constructor(private readonly context: AdapterContext) {}
@@ -636,6 +774,7 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
     try {
       context.onStatus("connecting");
       if (!isCurrent()) return;
+      if (context.onAudioLevel) this.audioContext = openAudioContext();
       const sessionConfig = await requestRealtimeSession({
         provider: "inworld",
         demoSlug: this.context.demoSlug,
@@ -652,7 +791,9 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
         microphone?.stream.getTracks().forEach((track) => track.stop());
         return;
       }
-      const { pc, dc, micTrack } = this.session = createWebRTCAudioSession(sessionConfig.iceServers, microphone, isCurrent);
+      const { pc, dc, micTrack } = this.session = createWebRTCAudioSession(
+        sessionConfig.iceServers, microphone, isCurrent, this.audioContext, context.onAudioLevel
+      );
       if (!dc) throw new Error("Could not create the realtime data channel.");
       dc.onmessage = (message) => {
         if (isCurrent()) void this.handleDataChannelMessage(message, dc, context, isCurrent);
@@ -743,6 +884,9 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
     this.generation++;
     cleanupWebRTCAudioSession(this.session);
     this.session = null;
+    void this.audioContext?.close().catch(() => undefined);
+    this.audioContext = null;
+    this.context.onAudioLevel?.(0);
   }
 
   disconnect(): void {
@@ -857,7 +1001,15 @@ function startPcmCapture(
 
 class PcmPlayer {
   private audioContext: AudioContext | null = null;
+  private outputAnalyser: AnalyserNode | null = null;
+  private stopOutputMeter?: () => void;
   private nextStartTime = 0;
+
+  constructor(private readonly onAudioLevel?: (level: number) => void) {}
+
+  prime() {
+    this.audioContext ??= openAudioContext();
+  }
 
   enqueueBase64(base64Pcm: string, sampleRate = 16_000) {
     if (!base64Pcm) {
@@ -867,6 +1019,13 @@ class PcmPlayer {
     if (!this.audioContext || this.audioContext.state === "closed") {
       this.audioContext = new AudioContext({ sampleRate });
       this.nextStartTime = 0;
+    }
+
+    if (!this.outputAnalyser && this.onAudioLevel) {
+      const analyser = this.audioContext.createAnalyser();
+      analyser.connect(this.audioContext.destination);
+      this.outputAnalyser = analyser;
+      this.stopOutputMeter = observeOutputLevel(analyser, this.onAudioLevel);
     }
 
     const bytes = base64ToArrayBuffer(base64Pcm);
@@ -881,7 +1040,7 @@ class PcmPlayer {
     audioBuffer.copyToChannel(samples, 0);
     const source = this.audioContext.createBufferSource();
     source.buffer = audioBuffer;
-    source.connect(this.audioContext.destination);
+    source.connect(this.outputAnalyser ?? this.audioContext.destination);
 
     const startTime = Math.max(this.audioContext.currentTime, this.nextStartTime);
     source.start(startTime);
@@ -889,6 +1048,9 @@ class PcmPlayer {
   }
 
   close() {
+    this.stopOutputMeter?.();
+    this.stopOutputMeter = undefined;
+    this.outputAnalyser = null;
     if (this.audioContext && this.audioContext.state !== "closed") {
       void this.audioContext.close().catch(() => undefined);
     }
@@ -902,12 +1064,14 @@ class ElevenLabsRealtimeConnection implements RealtimeProviderAdapter {
 
   private ws: WebSocket | null = null;
   private capture: PcmCapture | null = null;
-  private player = new PcmPlayer();
+  private readonly player: PcmPlayer;
   private outputSampleRate = 16_000;
   private generation = 0;
   private cancelOpen: (() => void) | null = null;
 
-  constructor(private readonly context: AdapterContext) {}
+  constructor(private readonly context: AdapterContext) {
+    this.player = new PcmPlayer(context.onAudioLevel);
+  }
 
   async connect(): Promise<void> {
     this.cleanup();
@@ -923,6 +1087,7 @@ class ElevenLabsRealtimeConnection implements RealtimeProviderAdapter {
     try {
       context.onStatus("connecting");
       if (!isCurrent()) return;
+      this.player.prime();
       const session = await requestRealtimeSession({
         provider: "elevenlabs",
         demoSlug: this.context.demoSlug,
@@ -1109,6 +1274,7 @@ class ElevenLabsRealtimeConnection implements RealtimeProviderAdapter {
       } catch {}
       this.ws = null;
     }
+    this.context.onAudioLevel?.(0);
   }
 
   disconnect(): void {

@@ -12,6 +12,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
+import { HexWaveform } from "@/components/saga/HexWaveform";
 import { ProviderLogo } from "@/components/saga/ProviderLogo";
 import { SpotlightOverlay } from "@/components/saga/SpotlightOverlay";
 import { InboxRulesDemo } from "@/demos/feature-preview/product/InboxRulesDemo";
@@ -120,15 +121,28 @@ function timeAgo(at: number, now: number) {
   return `${Math.round(seconds / 60)}m ago`;
 }
 
-function VoiceOrb({ mode }: { mode: VoiceMode }) {
+function VoiceOrb({ mode, audioLevel }: { mode: VoiceMode; audioLevel: number }) {
   return (
     <div
       className="flex size-12 shrink-0 items-center justify-center rounded-[12px] bg-[#151719]"
       aria-hidden="true"
     >
-      <div className="saga-orb size-9 rounded-full" data-mode={mode} />
+      <div
+        className="saga-orb size-9 rounded-full"
+        data-mode={mode}
+        style={{
+          animation: mode === "speaking" ? "none" : undefined,
+          transform: `scale(${1 + audioLevel * 0.16})`,
+        }}
+      />
     </div>
   );
+}
+
+function formatCallTime(totalSeconds: number) {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 export function SagaStage({ slug, initialProvider }: { slug: string; initialProvider: Provider }) {
@@ -147,9 +161,20 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
   const [spotlight, setSpotlight] = useState<SpotlightTarget | null>(null);
   const [pendingConfirm, setPendingConfirmState] = useState<PendingConfirm | null>(null);
   const [presence, setPresence] = useState<Presence>("Ready");
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [callSeconds, setCallSeconds] = useState(0);
   const [provider, setProvider] = useState(initialProvider);
   const [entry, setEntry] = useState<"welcome" | "chooser" | "stage">("welcome");
   const [joined, setJoinedState] = useState(false);
+
+  useEffect(() => {
+    if (!joined) {
+      setCallSeconds(0);
+      return;
+    }
+    const id = window.setInterval(() => setCallSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [joined]);
   const [connecting, setConnecting] = useState(false);
   const [muted, setMuted] = useState(false);
   const [detour, setDetour] = useState(false);
@@ -337,6 +362,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
         demoSlug: slug,
         bridge,
         tourController: tourRef.current,
+        onAudioLevel: setAudioLevel,
         onStatus: (status, detail) => {
           if (status !== "connecting") setConnecting(false);
           if (status === "connected") {
@@ -576,10 +602,14 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
 
         {/* Saga rail */}
         <aside aria-label="Saga" className="flex min-h-0 flex-col overflow-y-auto rounded-[14px] bg-[#202326] p-4">
-          <div className="flex items-center gap-3">
-            <VoiceOrb mode={voiceMode} />
-            <div className="min-w-0 flex-1">
-              <p className="text-[16px] font-semibold leading-[22px]">Saga</p>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-baseline gap-2.5">
+              <p className="text-[16px] font-semibold leading-[22px] tracking-[-0.015em]">Saga</p>
+              {joined ? (
+                <span className="font-mono text-[12px] tabular-nums text-[#8A9094]">
+                  {formatCallTime(callSeconds)}
+                </span>
+              ) : null}
             </div>
             <span
               role="status"
@@ -589,6 +619,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
               {connecting && voiceMode === "offline" ? "Connecting" : voiceLabels[voiceMode]}
             </span>
           </div>
+          <HexWaveform mode={voiceMode} level={audioLevel} className="mt-3 h-14 w-full" />
 
           {sessionError ? (
             <p className="mt-3 rounded-[8px] bg-[#3A2225] px-3 py-2 text-[12px] leading-[17px] text-[#F2B8BE]">{sessionError}</p>
