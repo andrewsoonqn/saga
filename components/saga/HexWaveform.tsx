@@ -10,9 +10,7 @@ type HexWaveformProps = {
   className?: string;
 };
 
-const COLS = 31;
-const ROWS = 9;
-const CENTER = Math.floor(COLS / 2);
+const ROWS = 7;
 
 export function HexWaveform({ mode, level = 0, className }: HexWaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -29,8 +27,9 @@ export function HexWaveform({ mode, level = 0, className }: HexWaveformProps) {
     if (!ctx) return;
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const history = new Float32Array(CENTER + 1);
-    const afterglow = new Float32Array(COLS * ROWS);
+    const MAX_HALF = 40;
+    const history = new Float32Array(MAX_HALF + 1);
+    const afterglow = new Float32Array((MAX_HALF * 2 + 1) * ROWS);
     let smoothed = 0;
     let peak = 0.22;
     let phase = 0;
@@ -41,7 +40,7 @@ export function HexWaveform({ mode, level = 0, className }: HexWaveformProps) {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const rect = canvas.getBoundingClientRect();
       const width = Math.max(120, Math.round(rect.width));
-      const height = Math.max(44, Math.round(rect.height));
+      const height = Math.max(56, Math.round(rect.height));
 
       if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
         canvas.width = width * dpr;
@@ -51,10 +50,21 @@ export function HexWaveform({ mode, level = 0, className }: HexWaveformProps) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
+      const padY = 9;
+      const pitch = (height - padY * 2) / (ROWS - 1);
+      const padX = 12;
+      let cols = Math.floor((width - padX * 2) / pitch) + 1;
+      if (cols % 2 === 0) cols -= 1;
+      cols = Math.max(15, Math.min(MAX_HALF * 2 + 1, cols));
+      const center = Math.floor(cols / 2);
+      const gridW = (cols - 1) * pitch;
+      const startX = (width - gridW) / 2;
+      const dotR = Math.max(1.6, pitch * 0.31);
+      const midRow = (ROWS - 1) / 2;
+
       const currentMode = modeRef.current;
       const rawLevel = Math.max(0, Math.min(1, levelRef.current));
 
-      // Adaptive room-gain + fast attack / smooth decay (Hex oscilloscope feel)
       let target = 0;
       if (currentMode === "speaking") {
         const synthetic = 0.34 + 0.26 * Math.sin(phase * 3.1) * Math.cos(phase * 1.3) + 0.16 * Math.sin(phase * 5.7);
@@ -77,38 +87,31 @@ export function HexWaveform({ mode, level = 0, className }: HexWaveformProps) {
 
       if (!reducedMotion && now - lastShift > 38) {
         lastShift = now;
-        for (let i = CENTER; i > 0; i--) {
+        for (let i = center; i > 0; i--) {
           history[i] = history[i - 1] * 0.94;
         }
         history[0] = smoothed;
       } else if (reducedMotion) {
-        for (let i = 0; i <= CENTER; i++) {
-          const taper = 1 - i / (CENTER + 1);
+        for (let i = 0; i <= center; i++) {
+          const taper = 1 - i / (center + 1);
           history[i] = smoothed * taper;
         }
       }
 
       phase += 0.045;
 
-      const padX = 10;
-      const padY = 6;
-      const stepX = (width - padX * 2) / (COLS - 1);
-      const stepY = (height - padY * 2) / (ROWS - 1);
-      const dotR = Math.max(1.4, Math.min(stepX, stepY) * 0.34);
-      const midRow = (ROWS - 1) / 2;
-
       const muted = currentMode === "offline" || currentMode === "muted";
       const waiting = currentMode === "waiting";
 
-      for (let c = 0; c < COLS; c++) {
-        const distFromCenter = Math.abs(c - CENTER);
+      for (let c = 0; c < cols; c++) {
+        const distFromCenter = Math.abs(c - center);
         const amp = history[distFromCenter] ?? 0;
-        const edgeFade = 1 - Math.pow(distFromCenter / (CENTER + 1.2), 1.6);
+        const edgeFade = 1 - Math.pow(distFromCenter / (center + 1.2), 1.6);
         const waveHalfHeight = Math.max(0.25, amp * midRow * (0.45 + 0.65 * edgeFade));
         const ripple = Math.sin(phase * 2.4 - distFromCenter * 0.42) * 0.28 * amp;
 
         for (let r = 0; r < ROWS; r++) {
-          const idx = r * COLS + c;
+          const idx = r * (MAX_HALF * 2 + 1) + c;
           const dy = Math.abs(r - midRow - ripple);
           const inside = dy <= waveHalfHeight;
           const crest = Math.abs(dy - waveHalfHeight) < 0.72;
@@ -123,8 +126,8 @@ export function HexWaveform({ mode, level = 0, className }: HexWaveformProps) {
           const next = energy > prev ? energy : prev * 0.89;
           afterglow[idx] = next;
 
-          const x = padX + c * stepX;
-          const y = padY + r * stepY;
+          const x = startX + c * pitch;
+          const y = padY + r * pitch;
 
           if (next < 0.06 || muted) {
             ctx.fillStyle = muted ? "rgba(120, 128, 138, 0.14)" : "rgba(116, 128, 170, 0.14)";
