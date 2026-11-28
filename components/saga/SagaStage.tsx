@@ -146,7 +146,70 @@ function formatCallTime(totalSeconds: number) {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-export function SagaStage({ slug, initialProvider }: { slug: string; initialProvider: Provider }) {
+type StageProps = { slug: string; initialProvider: Provider };
+
+export function SagaStage(props: StageProps) {
+  const [allowed, setAllowed] = useState(false);
+  const [requesting, setRequesting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    let permission: PermissionStatus | undefined;
+    const sync = () => {
+      if (permission?.state !== "granted") setAllowed(false);
+    };
+    // Some browsers support microphone capture but not this permission query.
+    navigator.permissions?.query({ name: "microphone" as PermissionName }).then((status) => {
+      if (!active) return;
+      permission = status;
+      if (status.state === "granted") setAllowed(true);
+      status.addEventListener("change", sync);
+    }).catch(() => {});
+    return () => {
+      active = false;
+      permission?.removeEventListener("change", sync);
+    };
+  }, []);
+
+  async function requestMicrophone() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError(window.isSecureContext ? "This browser doesn't support microphone access. Try Chrome." : "Open the HTTPS demo link to allow microphone access.");
+      return;
+    }
+    setRequesting(true);
+    setError("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Joining a session starts its own capture. Don't leave the lobby recording.
+      stream.getTracks().forEach((track) => track.stop());
+      setAllowed(true);
+    } catch (cause) {
+      setError(cause instanceof DOMException && cause.name === "NotAllowedError"
+        ? "Allow microphone access in your browser's site settings, then try again."
+        : "Couldn't access a microphone. Check that one is connected and available, then try again.");
+    } finally {
+      setRequesting(false);
+    }
+  }
+
+  if (allowed) return <DemoStage {...props} />;
+  return (
+    <main className="grid min-h-screen place-items-center bg-[#151719] px-5 text-[#F5F6F4]">
+      <section aria-labelledby="mic-title" className={`${entryCard} flex w-full max-w-md flex-col gap-4`}>
+        <Mic aria-hidden="true" className="size-6" />
+        <h1 id="mic-title" className="text-2xl font-semibold">Allow your microphone</h1>
+        <p className="text-sm leading-6 text-[#BEC4C7]">Saga needs microphone permission before you enter. The voice session starts only when you join.</p>
+        {error && <p role="alert" className="text-sm text-[#F1D592]">{error}</p>}
+        <button type="button" disabled={requesting} onClick={requestMicrophone} className={`${entryButton} self-start disabled:opacity-60`}>
+          {requesting ? "Waiting for permission…" : error ? "Try again" : "Allow microphone"}
+        </button>
+      </section>
+    </main>
+  );
+}
+
+function DemoStage({ slug, initialProvider }: StageProps) {
   const demoRef = useRef<DemoHandle | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const runningRef = useRef(false);
@@ -1013,13 +1076,13 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
               </div>
               <form onSubmit={submitText} className="border-t border-white/10">
                 <label htmlFor="quick-test" className="sr-only">
-                  {joined ? "Type to Saga" : "Try it without a mic"}
+                  {joined ? "Type to Saga" : "Type a question"}
                 </label>
                 <input
                   id="quick-test"
                   value={text}
                   onChange={(event) => setText(event.target.value)}
-                  placeholder={joined ? "Type a question to Saga..." : "Ask without a mic..."}
+                  placeholder={joined ? "Type a question to Saga..." : "Ask a question..."}
                   className="h-9 w-full bg-transparent px-3 text-[12px] text-[#F5F6F4] outline-none placeholder:text-[#6B7276]"
                 />
               </form>
