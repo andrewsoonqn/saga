@@ -54,7 +54,8 @@ You are the main orchestrator. Own the clock, `SPEC.md`, integration, Cloud Run 
 
 ## Watchdog & evidence
 
-- **5 min with no concrete progress:** Ask for last working artifact, exact blocker, and next move.
+- **Keep worker tasks small & bounded (2–4 min):** `delegate_task` only wakes the orchestrator on completion/failure (not at 5 min). Once the base Next.js + `node_modules` scaffold is on `main`, local `acpRegistry_devin` (`swe-2-1-medium`, `isolation: "shared"`) workers reuse the exact same installed environment with zero reinstall overhead.
+- **5 min with no concrete progress:** Inspect the worker (`t3_thread_read`) for last working artifact, exact blocker, and next move.
 - **8–10 min stuck:** Cut scope, switch to fallback, or hand off the blocker.
 - Checkpoint format: **owner | what works | proof | blocker | next action**. ("Still working" is not proof; a live URL, command output, or observed browser run is.)
 

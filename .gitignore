@@ -17,3 +17,6 @@ build/
 # OS / editors
 .DS_Store
 *.log
+
+# TypeScript incremental state
+*.tsbuildinfo
