@@ -561,7 +561,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                   Connect your product repo and a short brief to turn real UI components into a shareable voice walkthrough.
                 </p>
                 <button type="button" className={`${entryButton} mt-auto self-start`} onClick={() => navigateView("studio")}>
-                  Demo
+                  Try creating one
                 </button>
               </section>
               <section aria-labelledby="walkthrough-card-title" className={`${entryCard} flex min-w-0 flex-col gap-5`}>
@@ -573,7 +573,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                   Join a live voice session where Saga drives Relay on screen, answers questions mid-tour, and pauses before publishing.
                 </p>
                 <button type="button" className={`${entryButton} mt-auto self-start`} onClick={() => void joinSession()}>
-                  Demo
+                  Try a walkthrough
                 </button>
               </section>
             </div>
