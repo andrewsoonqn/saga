@@ -101,6 +101,15 @@ function normalizeContext(options: SagaRealtimeConnectOptions): AdapterContext {
   };
 }
 
+function guardContext(context: AdapterContext, isCurrent: () => boolean): AdapterContext {
+  return {
+    ...context,
+    onStatus: (...args) => { if (isCurrent()) context.onStatus(...args); },
+    onTranscript: (event) => { if (isCurrent()) context.onTranscript(event); },
+    onToolEvent: (event) => { if (isCurrent()) context.onToolEvent(event); },
+  };
+}
+
 function sagaClientInstructions(demoSlug?: string, customInstructions?: string): string {
   return [
     "You are Saga, a live voice product demo guide embedded beside a real product UI.",
@@ -156,11 +165,13 @@ function isActionResult(value: SagaToolResult): value is ActionResult {
 
 async function executeSagaTool(
   context: AdapterContext,
-  call: SagaToolCall
+  call: SagaToolCall,
+  isCurrent: () => boolean
 ): Promise<SagaToolResult> {
   context.onToolEvent({ name: call.name, status: "started" });
 
   try {
+    if (!isCurrent()) return { ok: false, screenId: "unknown", detail: "Session ended." };
     const result = await dispatchSagaTool(context.bridge, context.tourController ?? null, call);
     context.onToolEvent({
       name: call.name,
@@ -260,7 +271,9 @@ async function getMicrophoneTrack(): Promise<{ stream: MediaStream; track: Media
       },
     });
     const track = stream.getAudioTracks()[0];
-    return track ? { stream, track } : null;
+    if (track) return { stream, track };
+    stream.getTracks().forEach((track) => track.stop());
+    return null;
   } catch {
     return null;
   }
@@ -321,7 +334,8 @@ function sendInitialOaiResponse(dc: RTCDataChannel | null | undefined) {
 async function handleOaiFunctionCall(
   event: Record<string, unknown>,
   dc: RTCDataChannel | null | undefined,
-  context: AdapterContext
+  context: AdapterContext,
+  isCurrent: () => boolean
 ) {
   const name = stringValue(event.name);
   const callId = stringValue(event.call_id);
@@ -334,8 +348,9 @@ async function handleOaiFunctionCall(
     name,
     arguments: typeof event.arguments === "string" ? event.arguments : {},
     callId,
-  });
+  }, isCurrent);
 
+  if (!isCurrent()) return;
   sendJson(dc, {
     type: "conversation.item.create",
     item: {
@@ -387,46 +402,40 @@ function handleOaiErrorEvent(event: Record<string, unknown>, context: AdapterCon
 
 type WebRTCAudioSession = {
   pc: RTCPeerConnection;
-  dc: RTCDataChannel;
-  audio: HTMLAudioElement;
+  dc: RTCDataChannel | null;
+  audio: HTMLAudioElement | null;
   micStream: MediaStream | null;
   micTrack: MediaStreamTrack | null;
 };
 
-async function createWebRTCAudioSession(
+function createWebRTCAudioSession(
   iceServers: RTCIceServer[] | undefined,
-  onDataChannelMessage: (event: MessageEvent<string>) => void,
-  onDataChannelOpen: () => void,
-  onConnectionStateChange: (state: RTCPeerConnectionState) => void
-): Promise<WebRTCAudioSession> {
-  const pc = new RTCPeerConnection(iceServers?.length ? { iceServers } : undefined);
-  const audio = createRemoteAudioElement();
-  const microphone = await getMicrophoneTrack();
-
-  pc.ontrack = (event) => {
-    audio.srcObject = event.streams[0] ?? null;
-    void audio.play().catch(() => undefined);
-  };
-
-  pc.onconnectionstatechange = () => onConnectionStateChange(pc.connectionState);
-
-  if (microphone) {
-    pc.addTrack(microphone.track, microphone.stream);
-  } else {
-    pc.addTransceiver("audio", { direction: "recvonly" });
+  microphone: Awaited<ReturnType<typeof getMicrophoneTrack>>,
+  isCurrent: () => boolean
+): WebRTCAudioSession {
+  const micStream = microphone?.stream ?? null;
+  let session: WebRTCAudioSession | null = null;
+  try {
+    const pc = new RTCPeerConnection(iceServers?.length ? { iceServers } : undefined);
+    session = { pc, dc: null, audio: null, micStream, micTrack: microphone?.track ?? null };
+    const audio = session.audio = createRemoteAudioElement();
+    pc.ontrack = (event) => {
+      if (!isCurrent()) return;
+      audio.srcObject = event.streams[0] ?? null;
+      void audio.play().catch(() => undefined);
+    };
+    if (microphone) {
+      pc.addTrack(microphone.track, microphone.stream);
+    } else {
+      pc.addTransceiver("audio", { direction: "recvonly" });
+    }
+    session.dc = pc.createDataChannel("oai-events");
+    return session;
+  } catch (error) {
+    if (session) cleanupWebRTCAudioSession(session);
+    else micStream?.getTracks().forEach((track) => track.stop());
+    throw error;
   }
-
-  const dc = pc.createDataChannel("oai-events");
-  dc.onmessage = onDataChannelMessage;
-  dc.onopen = onDataChannelOpen;
-
-  return {
-    pc,
-    dc,
-    audio,
-    micStream: microphone?.stream ?? null,
-    micTrack: microphone?.track ?? null,
-  };
 }
 
 function cleanupWebRTCAudioSession(session: WebRTCAudioSession | null) {
@@ -435,7 +444,7 @@ function cleanupWebRTCAudioSession(session: WebRTCAudioSession | null) {
   }
 
   try {
-    session.dc.close();
+    session.dc?.close();
   } catch {}
   try {
     session.pc.close();
@@ -448,82 +457,118 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
   readonly provider = "openai" as const;
 
   private session: WebRTCAudioSession | null = null;
-  private disconnected = false;
+  private generation = 0;
 
   constructor(private readonly context: AdapterContext) {}
 
   async connect(): Promise<void> {
-    this.disconnected = false;
-    this.context.onStatus("connecting");
-    const sessionConfig = await requestRealtimeSession({
-      provider: "openai",
-      demoSlug: this.context.demoSlug,
-      instructions: this.context.instructions,
-    });
+    this.cleanup();
+    const generation = this.generation;
+    const isCurrent = () => this.generation === generation;
+    const context = guardContext(this.context, isCurrent);
+    try {
+      context.onStatus("connecting");
+      if (!isCurrent()) return;
+      const sessionConfig = await requestRealtimeSession({
+        provider: "openai",
+        demoSlug: this.context.demoSlug,
+        instructions: this.context.instructions,
+      });
 
-    if (!sessionConfig.clientSecret) {
-      throw new Error("OpenAI session did not include a client secret.");
-    }
+      if (!isCurrent()) return;
+      if (!sessionConfig.clientSecret) {
+        throw new Error("OpenAI session did not include a client secret.");
+      }
 
-    this.session = await createWebRTCAudioSession(
-      undefined,
-      (message) => void this.handleDataChannelMessage(message),
-      () => {
-        this.context.onStatus("connected", this.session?.micTrack ? undefined : "Connected without microphone access; text input is available.");
-        sendInitialOaiResponse(this.session?.dc);
-      },
-      (state) => {
-        if (!this.disconnected && (state === "failed" || state === "disconnected")) {
+      const microphone = await getMicrophoneTrack();
+      if (!isCurrent()) {
+        microphone?.stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const { pc, dc, micTrack } = this.session = createWebRTCAudioSession(undefined, microphone, isCurrent);
+      if (!dc) throw new Error("Could not create the realtime data channel.");
+      dc.onmessage = (message) => {
+        if (isCurrent()) void this.handleDataChannelMessage(message, dc, context, isCurrent);
+      };
+      dc.onopen = () => {
+        if (!isCurrent()) return;
+        context.onStatus("connected", micTrack ? undefined : "Connected without microphone access; text input is available.");
+        if (!isCurrent()) return;
+        sendInitialOaiResponse(dc);
+      };
+      pc.onconnectionstatechange = () => {
+        const state = pc.connectionState;
+        if (isCurrent() && (state === "failed" || state === "disconnected")) {
+          this.cleanup();
           this.context.onStatus("error", `WebRTC connection ${state}.`);
         }
+      };
+
+      const offer = await pc.createOffer();
+      if (!isCurrent()) return;
+      await pc.setLocalDescription(offer);
+      if (!isCurrent()) return;
+      await waitForIceGathering(pc);
+      if (!isCurrent()) return;
+
+      const sdp = pc.localDescription?.sdp;
+      if (!sdp) {
+        throw new Error("Could not create a WebRTC SDP offer.");
       }
-    );
 
-    const offer = await this.session.pc.createOffer();
-    await this.session.pc.setLocalDescription(offer);
-    await waitForIceGathering(this.session.pc);
+      const response = await fetch("https://api.openai.com/v1/realtime/calls", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sessionConfig.clientSecret}`,
+          "Content-Type": "application/sdp",
+        },
+        body: sdp,
+      });
 
-    const sdp = this.session.pc.localDescription?.sdp;
-    if (!sdp) {
-      throw new Error("Could not create a WebRTC SDP offer.");
+      if (!isCurrent()) return;
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 240);
+        if (!isCurrent()) return;
+        throw new Error(`OpenAI WebRTC negotiation failed with HTTP ${response.status}: ${detail}`);
+      }
+
+      const answer = await response.text();
+      if (!isCurrent()) return;
+      await pc.setRemoteDescription({ type: "answer", sdp: answer });
+    } catch (error) {
+      if (!isCurrent()) return;
+      this.cleanup();
+      throw error;
     }
-
-    const model = encodeURIComponent(sessionConfig.model ?? "gpt-4o-realtime-preview");
-    const response = await fetch(`https://api.openai.com/v1/realtime?model=${model}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${sessionConfig.clientSecret}`,
-        "Content-Type": "application/sdp",
-      },
-      body: sdp,
-    });
-
-    if (!response.ok) {
-      const detail = (await response.text()).slice(0, 240);
-      throw new Error(`OpenAI WebRTC negotiation failed with HTTP ${response.status}: ${detail}`);
-    }
-
-    await this.session.pc.setRemoteDescription({ type: "answer", sdp: await response.text() });
   }
 
-  private async handleDataChannelMessage(message: MessageEvent<string>) {
+  private async handleDataChannelMessage(
+    message: MessageEvent<string>,
+    dc: RTCDataChannel,
+    context: AdapterContext,
+    isCurrent: () => boolean
+  ) {
     const event = parseEventData(message.data);
     if (!event) {
       return;
     }
 
-    handleOaiTranscriptEvent(event, this.context);
-    handleOaiErrorEvent(event, this.context);
+    handleOaiTranscriptEvent(event, context);
+    handleOaiErrorEvent(event, context);
 
-    if (event.type === "response.function_call_arguments.done") {
-      await handleOaiFunctionCall(event, this.session?.dc, this.context);
+    if (isCurrent() && event.type === "response.function_call_arguments.done") {
+      await handleOaiFunctionCall(event, dc, context, isCurrent);
     }
   }
 
-  disconnect(): void {
-    this.disconnected = true;
+  private cleanup(): void {
+    this.generation++;
     cleanupWebRTCAudioSession(this.session);
     this.session = null;
+  }
+
+  disconnect(): void {
+    this.cleanup();
     this.context.onStatus("disconnected");
   }
 
@@ -547,7 +592,7 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
   readonly provider = "inworld" as const;
 
   private session: WebRTCAudioSession | null = null;
-  private disconnected = false;
+  private generation = 0;
 
   constructor(private readonly context: AdapterContext) {}
 
@@ -579,88 +624,124 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
   }
 
   async connect(): Promise<void> {
-    this.disconnected = false;
-    this.context.onStatus("connecting");
-    const sessionConfig = await requestRealtimeSession({
-      provider: "inworld",
-      demoSlug: this.context.demoSlug,
-      instructions: this.context.instructions,
-    });
+    this.cleanup();
+    const generation = this.generation;
+    const isCurrent = () => this.generation === generation;
+    const context = guardContext(this.context, isCurrent);
+    try {
+      context.onStatus("connecting");
+      if (!isCurrent()) return;
+      const sessionConfig = await requestRealtimeSession({
+        provider: "inworld",
+        demoSlug: this.context.demoSlug,
+        instructions: this.context.instructions,
+      });
 
-    if (!sessionConfig.sessionToken || !sessionConfig.endpoint) {
-      throw new Error("Inworld session did not include a session token and realtime endpoint.");
-    }
+      if (!isCurrent()) return;
+      if (!sessionConfig.sessionToken || !sessionConfig.endpoint) {
+        throw new Error("Inworld session did not include a session token and realtime endpoint.");
+      }
 
-    this.session = await createWebRTCAudioSession(
-      sessionConfig.iceServers,
-      (message) => void this.handleDataChannelMessage(message),
-      () => {
-        this.context.onStatus("connected", this.session?.micTrack ? undefined : "Connected without microphone access; text input is available.");
-        sendJson(this.session?.dc, {
+      const microphone = await getMicrophoneTrack();
+      if (!isCurrent()) {
+        microphone?.stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const { pc, dc, micTrack } = this.session = createWebRTCAudioSession(sessionConfig.iceServers, microphone, isCurrent);
+      if (!dc) throw new Error("Could not create the realtime data channel.");
+      dc.onmessage = (message) => {
+        if (isCurrent()) void this.handleDataChannelMessage(message, dc, context, isCurrent);
+      };
+      dc.onopen = () => {
+        if (!isCurrent()) return;
+        context.onStatus("connected", micTrack ? undefined : "Connected without microphone access; text input is available.");
+        if (!isCurrent()) return;
+        sendJson(dc, {
           type: "session.update",
           session: this.realtimeSessionConfig(),
         });
-        sendInitialOaiResponse(this.session?.dc);
-      },
-      (state) => {
-        if (!this.disconnected && (state === "failed" || state === "disconnected")) {
+        sendInitialOaiResponse(dc);
+      };
+      pc.onconnectionstatechange = () => {
+        const state = pc.connectionState;
+        if (isCurrent() && (state === "failed" || state === "disconnected")) {
+          this.cleanup();
           this.context.onStatus("error", `WebRTC connection ${state}.`);
         }
+      };
+
+      const offer = await pc.createOffer();
+      if (!isCurrent()) return;
+      await pc.setLocalDescription(offer);
+      if (!isCurrent()) return;
+      await waitForIceGathering(pc);
+      if (!isCurrent()) return;
+
+      const sdp = pc.localDescription?.sdp;
+      if (!sdp) {
+        throw new Error("Could not create a WebRTC SDP offer.");
       }
-    );
 
-    const offer = await this.session.pc.createOffer();
-    await this.session.pc.setLocalDescription(offer);
-    await waitForIceGathering(this.session.pc);
+      const response = await fetch(sessionConfig.endpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sessionConfig.sessionToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          sdp,
+          session: this.realtimeSessionConfig(),
+        }),
+      });
 
-    const sdp = this.session.pc.localDescription?.sdp;
-    if (!sdp) {
-      throw new Error("Could not create a WebRTC SDP offer.");
+      if (!isCurrent()) return;
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 240);
+        if (!isCurrent()) return;
+        throw new Error(`Inworld WebRTC negotiation failed with HTTP ${response.status}: ${detail}`);
+      }
+
+      const data = (await response.json()) as { sdp?: string };
+      if (!isCurrent()) return;
+      if (!data.sdp) {
+        throw new Error("Inworld WebRTC negotiation did not return an SDP answer.");
+      }
+
+      await pc.setRemoteDescription({ type: "answer", sdp: data.sdp });
+    } catch (error) {
+      if (!isCurrent()) return;
+      this.cleanup();
+      throw error;
     }
-
-    const response = await fetch(sessionConfig.endpoint, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${sessionConfig.sessionToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        sdp,
-        session: this.realtimeSessionConfig(),
-      }),
-    });
-
-    if (!response.ok) {
-      const detail = (await response.text()).slice(0, 240);
-      throw new Error(`Inworld WebRTC negotiation failed with HTTP ${response.status}: ${detail}`);
-    }
-
-    const data = (await response.json()) as { sdp?: string };
-    if (!data.sdp) {
-      throw new Error("Inworld WebRTC negotiation did not return an SDP answer.");
-    }
-
-    await this.session.pc.setRemoteDescription({ type: "answer", sdp: data.sdp });
   }
 
-  private async handleDataChannelMessage(message: MessageEvent<string>) {
+  private async handleDataChannelMessage(
+    message: MessageEvent<string>,
+    dc: RTCDataChannel,
+    context: AdapterContext,
+    isCurrent: () => boolean
+  ) {
     const event = parseEventData(message.data);
     if (!event) {
       return;
     }
 
-    handleOaiTranscriptEvent(event, this.context);
-    handleOaiErrorEvent(event, this.context);
+    handleOaiTranscriptEvent(event, context);
+    handleOaiErrorEvent(event, context);
 
-    if (event.type === "response.function_call_arguments.done") {
-      await handleOaiFunctionCall(event, this.session?.dc, this.context);
+    if (isCurrent() && event.type === "response.function_call_arguments.done") {
+      await handleOaiFunctionCall(event, dc, context, isCurrent);
     }
   }
 
-  disconnect(): void {
-    this.disconnected = true;
+  private cleanup(): void {
+    this.generation++;
     cleanupWebRTCAudioSession(this.session);
     this.session = null;
+  }
+
+  disconnect(): void {
+    this.cleanup();
     this.context.onStatus("disconnected");
   }
 
@@ -726,59 +807,47 @@ type PcmCapture = {
   stop(): void;
 };
 
-async function startPcmCapture(onChunk: (base64Pcm: string) => void): Promise<PcmCapture | null> {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    return null;
-  }
-
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
-  } catch {
-    return null;
-  }
-
-  const audioContext = new AudioContext({ sampleRate: 16_000 });
-  const source = audioContext.createMediaStreamSource(stream);
-  const processor = audioContext.createScriptProcessor(4096, 1, 1);
-  const silence = audioContext.createGain();
+function startPcmCapture(
+  stream: MediaStream,
+  onChunk: (base64Pcm: string) => void
+): PcmCapture {
+  let audioContext: AudioContext | undefined;
+  let processor: ScriptProcessorNode | undefined;
   let muted = false;
   let stopped = false;
-
-  silence.gain.value = 0;
-  processor.onaudioprocess = (event) => {
-    if (muted || stopped) {
-      return;
-    }
-    const pcm = floatToPcm16(event.inputBuffer.getChannelData(0));
-    onChunk(arrayBufferToBase64(pcm));
+  const stop = () => {
+    stopped = true;
+    stream.getTracks().forEach((track) => track.stop());
+    if (processor) processor.onaudioprocess = null;
+    void audioContext?.close().catch(() => undefined);
   };
 
-  source.connect(processor);
-  processor.connect(silence);
-  silence.connect(audioContext.destination);
+  try {
+    audioContext = new AudioContext({ sampleRate: 16_000 });
+    const source = audioContext.createMediaStreamSource(stream);
+    processor = audioContext.createScriptProcessor(4096, 1, 1);
+    const silence = audioContext.createGain();
 
-  return {
-    setMuted(nextMuted) {
-      muted = nextMuted;
-    },
-    stop() {
-      stopped = true;
-      processor.onaudioprocess = null;
-      source.disconnect();
-      processor.disconnect();
-      silence.disconnect();
-      stream.getTracks().forEach((track) => track.stop());
-      void audioContext.close().catch(() => undefined);
-    },
-  };
+    silence.gain.value = 0;
+    processor.onaudioprocess = (event) => {
+      if (muted || stopped) return;
+      const pcm = floatToPcm16(event.inputBuffer.getChannelData(0));
+      onChunk(arrayBufferToBase64(pcm));
+    };
+    source.connect(processor);
+    processor.connect(silence);
+    silence.connect(audioContext.destination);
+
+    return {
+      setMuted(nextMuted) {
+        muted = nextMuted;
+      },
+      stop,
+    };
+  } catch (error) {
+    stop();
+    throw error;
+  }
 }
 
 class PcmPlayer {
@@ -830,107 +899,110 @@ class ElevenLabsRealtimeConnection implements RealtimeProviderAdapter {
   private capture: PcmCapture | null = null;
   private player = new PcmPlayer();
   private outputSampleRate = 16_000;
-  private intentionallyClosed = false;
+  private generation = 0;
+  private cancelOpen: (() => void) | null = null;
 
   constructor(private readonly context: AdapterContext) {}
 
   async connect(): Promise<void> {
-    this.intentionallyClosed = false;
-    this.context.onStatus("connecting");
+    this.cleanup();
+    const generation = this.generation;
+    const isCurrent = () => this.generation === generation;
+    const context = guardContext(this.context, isCurrent);
+    const fail = (error: unknown) => {
+      if (!isCurrent()) return;
+      this.cleanup();
+      this.context.onStatus("error", errorDetail(error));
+    };
 
-    const session = await requestRealtimeSession({
-      provider: "elevenlabs",
-      demoSlug: this.context.demoSlug,
-      instructions: this.context.instructions,
-    });
+    try {
+      context.onStatus("connecting");
+      if (!isCurrent()) return;
+      const session = await requestRealtimeSession({
+        provider: "elevenlabs",
+        demoSlug: this.context.demoSlug,
+        instructions: this.context.instructions,
+      });
+      if (!isCurrent()) return;
+      const url = session.signedUrl;
+      if (!url) {
+        throw new Error("ElevenLabs session did not include a signed websocket URL.");
+      }
 
-    if (!session.signedUrl) {
-      throw new Error("ElevenLabs session did not include a signed websocket URL.");
-    }
+      const ws = this.ws = new WebSocket(url);
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          finish(new Error("Timed out connecting to ElevenLabs realtime websocket."));
+        }, 8_000);
+        const finish = (error?: Error) => {
+          window.clearTimeout(timer);
+          this.cancelOpen = null;
+          if (error) reject(error);
+          else resolve();
+        };
+        this.cancelOpen = () => finish();
+        const terminal = (message: string) => {
+          if (!isCurrent()) return;
+          const error = new Error(message);
+          if (this.cancelOpen) finish(error);
+          else fail(error);
+        };
+        ws.onerror = () => terminal("ElevenLabs realtime websocket error.");
+        ws.onclose = (event) => terminal(`ElevenLabs realtime websocket closed (${event.code}).`);
+        ws.onopen = () => {
+          if (isCurrent() && this.cancelOpen) finish();
+        };
+        ws.onmessage = (message) => {
+          if (isCurrent()) void this.handleSocketMessage(message, ws, context, isCurrent).catch(fail);
+        };
+      });
+      if (!isCurrent()) return;
 
-    await new Promise<void>((resolve, reject) => {
-      const ws = new WebSocket(session.signedUrl as string);
-      this.ws = ws;
-      let settled = false;
-
-      const connectTimer = window.setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          reject(new Error("Timed out connecting to ElevenLabs realtime websocket."));
-          ws.close();
-        }
-      }, 8_000);
-
-      ws.onopen = () => {
-        ws.send(JSON.stringify({
-          type: "conversation_initiation_client_data",
-          conversation_config_override: {
-            agent: {
-              prompt: {
-                prompt: sagaClientInstructions(this.context.demoSlug, this.context.instructions),
-              },
-              first_message: "Hi, I'm Saga. I'll walk you through the live product interface.",
+      ws.send(JSON.stringify({
+        type: "conversation_initiation_client_data",
+        conversation_config_override: {
+          agent: {
+            prompt: {
+              prompt: sagaClientInstructions(this.context.demoSlug, this.context.instructions),
             },
+            first_message: "Hi, I'm Saga. I'll walk you through the live product interface.",
           },
-          dynamic_variables: {
-            demo_slug: this.context.demoSlug ?? "",
-          },
-        }));
+        },
+        dynamic_variables: {
+          demo_slug: this.context.demoSlug ?? "",
+        },
+      }));
 
-        if (!settled) {
-          settled = true;
-          window.clearTimeout(connectTimer);
-          this.context.onStatus("connected");
-          resolve();
-        }
-
-        void startPcmCapture((base64Pcm) => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ user_audio_chunk: base64Pcm }));
-          }
-        }).then((capture) => {
-          if (this.intentionallyClosed) {
-            capture?.stop();
-            return;
-          }
-          this.capture = capture;
-          if (!capture) {
-            this.context.onStatus("connected", "Connected without microphone access; text input is available.");
-          }
-        }).catch(() => {
-          this.context.onStatus("connected", "Connected without microphone access; text input is available.");
-        });
-      };
-
-      ws.onmessage = (message) => {
-        void this.handleSocketMessage(message);
-      };
-
-      ws.onerror = () => {
-        if (!settled) {
-          settled = true;
-          window.clearTimeout(connectTimer);
-          reject(new Error("Could not connect to ElevenLabs realtime websocket."));
-        } else {
-          this.context.onStatus("error", "ElevenLabs realtime websocket error.");
-        }
-      };
-
-      ws.onclose = (event) => {
-        window.clearTimeout(connectTimer);
-        if (!settled) {
-          settled = true;
-          reject(new Error(`ElevenLabs realtime websocket closed before connecting (${event.code}).`));
+      context.onStatus("connected");
+      if (!isCurrent()) return;
+      void getMicrophoneTrack().then((microphone) => {
+        if (!isCurrent()) {
+          microphone?.stream.getTracks().forEach((track) => track.stop());
           return;
         }
-        if (!this.intentionallyClosed) {
-          this.context.onStatus("error", `ElevenLabs realtime websocket closed (${event.code}).`);
+        if (!microphone) {
+          context.onStatus("connected", "Connected without microphone access; text input is available.");
+          return;
         }
-      };
-    });
+        this.capture = startPcmCapture(microphone.stream, (base64Pcm) => {
+          if (isCurrent() && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ user_audio_chunk: base64Pcm }));
+          }
+        });
+      }).catch(fail);
+    } catch (error) {
+      if (!isCurrent()) return;
+      this.cleanup();
+      throw error;
+    }
   }
 
-  private async handleSocketMessage(message: MessageEvent<string>) {
+  private async handleSocketMessage(
+    message: MessageEvent<string>,
+    ws: WebSocket,
+    context: AdapterContext,
+    isCurrent: () => boolean
+  ) {
     const event = parseEventData(message.data);
     if (!event) {
       return;
@@ -940,7 +1012,7 @@ class ElevenLabsRealtimeConnection implements RealtimeProviderAdapter {
       const pingEvent = typeof event.ping_event === "object" && event.ping_event !== null
         ? (event.ping_event as Record<string, unknown>)
         : {};
-      this.ws?.send(JSON.stringify({
+      ws.send(JSON.stringify({
         type: "pong",
         event_id: pingEvent.event_id ?? event.event_id,
       }));
@@ -961,7 +1033,7 @@ class ElevenLabsRealtimeConnection implements RealtimeProviderAdapter {
         : {};
       const text = stringValue(transcriptEvent.user_transcript);
       if (text) {
-        this.context.onTranscript({ role: "user", text, final: true });
+        context.onTranscript({ role: "user", text, final: true });
       }
       return;
     }
@@ -972,7 +1044,7 @@ class ElevenLabsRealtimeConnection implements RealtimeProviderAdapter {
         : {};
       const text = stringValue(responseEvent.agent_response);
       if (text) {
-        this.context.onTranscript({ role: "agent", text, final: true });
+        context.onTranscript({ role: "agent", text, final: true });
       }
       return;
     }
@@ -1006,13 +1078,14 @@ class ElevenLabsRealtimeConnection implements RealtimeProviderAdapter {
         return;
       }
 
-      const result = await executeSagaTool(this.context, {
+      const result = await executeSagaTool(context, {
         name,
         arguments: parameters,
         callId: toolCallId,
-      });
+      }, isCurrent);
+      if (!isCurrent() || ws.readyState !== WebSocket.OPEN) return;
 
-      this.ws?.send(JSON.stringify({
+      ws.send(JSON.stringify({
         type: "client_tool_result",
         tool_call_id: toolCallId,
         result: JSON.stringify(result),
@@ -1023,16 +1096,18 @@ class ElevenLabsRealtimeConnection implements RealtimeProviderAdapter {
 
     if (event.type === "error") {
       const messageText = stringValue(event.message) ?? "ElevenLabs realtime session error.";
-      this.context.onStatus("error", messageText);
-      this.context.onTranscript({ role: "system", text: messageText, final: true });
+      context.onStatus("error", messageText);
+      context.onTranscript({ role: "system", text: messageText, final: true });
     }
   }
 
-  disconnect(): void {
-    this.intentionallyClosed = true;
+  private cleanup(): void {
+    this.generation++;
+    this.cancelOpen?.();
     this.capture?.stop();
     this.capture = null;
     this.player.close();
+    this.outputSampleRate = 16_000;
 
     if (this.ws) {
       try {
@@ -1040,7 +1115,10 @@ class ElevenLabsRealtimeConnection implements RealtimeProviderAdapter {
       } catch {}
       this.ws = null;
     }
+  }
 
+  disconnect(): void {
+    this.cleanup();
     this.context.onStatus("disconnected");
   }
 
@@ -1073,17 +1151,17 @@ export class SagaRealtimeClient {
   private adapter: RealtimeProviderAdapter | null = null;
 
   async connect(options: SagaRealtimeConnectOptions): Promise<void> {
-    this.disconnect();
+    const previous = this.adapter;
     const adapter = createAdapter(options.provider, normalizeContext(options));
     this.adapter = adapter;
+    previous?.disconnect();
+    if (this.adapter !== adapter) return;
 
     try {
       await adapter.connect();
     } catch (error) {
-      if (this.adapter === adapter) {
-        this.adapter = null;
-      }
-      adapter.disconnect();
+      if (this.adapter !== adapter) return;
+      this.adapter = null;
       options.onStatus?.("error", errorDetail(error));
       throw error;
     }

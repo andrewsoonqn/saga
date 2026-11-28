@@ -6,13 +6,13 @@ import { sagaVoiceProviders, type SagaVoiceProvider } from "@/lib/saga/realtime"
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const OPENAI_REALTIME_SESSIONS_URL = "https://api.openai.com/v1/realtime/sessions";
+const OPENAI_REALTIME_SESSIONS_URL = "https://api.openai.com/v1/realtime/client_secrets";
 const ELEVENLABS_SIGNED_URL = "https://api.elevenlabs.io/v1/convai/conversation/get-signed-url";
 const INWORLD_SESSION_TOKEN_URL = "https://api.inworld.ai/v1/sessionTokens/token:generate";
 const INWORLD_REALTIME_CALLS_URL = "https://api.inworld.ai/v1/realtime/calls";
 const INWORLD_ICE_SERVERS_URL = "https://api.inworld.ai/v1/realtime/ice-servers";
 
-const DEFAULT_OPENAI_MODEL = "gpt-4o-realtime-preview";
+const DEFAULT_OPENAI_MODEL = "gpt-realtime";
 const RATE_WINDOW_MS = 60_000;
 const MAX_MINTS_PER_IP_PER_MINUTE = 12;
 const MAX_GLOBAL_MINTS_PER_MINUTE = 60;
@@ -120,18 +120,27 @@ async function createOpenAISession(instructions: string) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: DEFAULT_OPENAI_MODEL,
-        voice: "alloy",
-        modalities: ["audio", "text"],
-        instructions,
-        input_audio_transcription: { model: "whisper-1" },
-        tools: SAGA_TOOL_DEFINITIONS,
-        tool_choice: "auto",
-        turn_detection: {
-          type: "server_vad",
-          threshold: 0.82,
-          prefix_padding_ms: 350,
-          silence_duration_ms: 750,
+        expires_after: { anchor: "created_at", seconds: 600 },
+        session: {
+          type: "realtime",
+          model: DEFAULT_OPENAI_MODEL,
+          instructions,
+          tools: SAGA_TOOL_DEFINITIONS,
+          tool_choice: "auto",
+          audio: {
+            input: {
+              transcription: { model: "whisper-1" },
+              turn_detection: {
+                type: "server_vad",
+                threshold: 0.82,
+                prefix_padding_ms: 350,
+                silence_duration_ms: 750,
+              },
+            },
+            output: {
+              voice: "alloy",
+            },
+          },
         },
       }),
       signal: AbortSignal.timeout(10_000),
@@ -151,23 +160,24 @@ async function createOpenAISession(instructions: string) {
     }
 
     const clientSecretValue =
-      data &&
-      typeof data.client_secret === "object" &&
-      data.client_secret !== null &&
-      typeof (data.client_secret as Record<string, unknown>).value === "string"
-        ? ((data.client_secret as Record<string, unknown>).value as string)
-        : undefined;
+      typeof data?.value === "string"
+        ? data.value
+        : data &&
+            typeof data.client_secret === "object" &&
+            data.client_secret !== null &&
+            typeof (data.client_secret as Record<string, unknown>).value === "string"
+          ? ((data.client_secret as Record<string, unknown>).value as string)
+          : undefined;
 
     if (!clientSecretValue) {
       return jsonError("openai", 502, "invalid_upstream_response", "OpenAI did not return a realtime client secret.");
     }
 
     const expiresAtRaw =
-      data &&
-      typeof data.client_secret === "object" &&
-      data.client_secret !== null
+      data?.expires_at ??
+      (data && typeof data.client_secret === "object" && data.client_secret !== null
         ? (data.client_secret as Record<string, unknown>).expires_at
-        : undefined;
+        : undefined);
     const expiresAt = typeof expiresAtRaw === "number"
       ? new Date(expiresAtRaw * 1000).toISOString()
       : typeof expiresAtRaw === "string"

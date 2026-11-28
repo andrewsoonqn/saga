@@ -1,0 +1,19 @@
+# Saga: stage and inbox design references
+
+## Three screens to borrow from
+
+- R1. [Google Meet · Companion mode](https://mobbin.com/screens/ffefcbe1-8ba9-4f76-bfba-ad403bc17949?utm_source=other&utm_medium=ai-assistant&utm_source_platform=mcp). The dark canvas stays uninterrupted. Call controls form a short, bottom-center row, separate from meeting metadata in the corners. Borrow that placement, not the red hang-up color: Saga's primary action joins a demo.
+- R2. [Linear · Notifications / Email](https://mobbin.com/screens/fbb07294-5214-4769-97e0-f2bd9f8cb36a?utm_source=other&utm_medium=ai-assistant&utm_source_platform=mcp). Switches share a right edge in a narrow white settings column. Fine rules group related rows, and a darker first line distinguishes each setting from its explanation. Borrow the column and row alignment, not the full navigation sidebar.
+- R3. [Superhuman Mail · Important inbox](https://mobbin.com/screens/fdcc6981-35ec-4489-b155-142754a66dfd?utm_source=other&utm_medium=ai-assistant&utm_source_platform=mcp). Sender and subject start at consistent positions. Snippets recede to gray, and a pale blue wash marks one selected row. Keep those columns for the three preview messages and use the timestamp column for status instead.
+
+## Desktop specification
+
+- Stage: graphite canvas `#151719`, rail `#202326`, primary text `#F5F6F4`, secondary `#AAB0B3`. Inset 24px. Split available width 72:28 with a 20px gutter and a 296px minimum rail. Reserve 84px below both columns for controls.
+- Viewport: 14px outer corners, one 1px `#393D40` edge, 36px matte chrome strip with a small product glyph and product name. No fake URL field. Inside, use paper `#FCFCFA`, ink `#202321`, muted `#606761`, and dividers `#DFE3DE`. Flat sections, no card shadows.
+- Type: system sans throughout. Product title 24/30px at 600, section titles 16/22 at 600, controls and rows 14/20 at 500, supporting text 12/17 at 400. Sentence case. Use a 4px spacing unit, with 24px between groups and 8px between related items.
+- Spotlight: outline only the observed target. Use a 2px `#426FC7` ring, 3px offset, and an opaque 12px white-on-`#294D92` label 6px above it. Flip below near the top edge. Fade in over 140ms. Keep the rest of the product readable. No scrim, glow, or repeated pulse.
+- Voice tile: put five 3px rounded bars in a 48px square beside the agent name and status pill. Speaking: map output amplitude to 4–24px bar heights. Listening: show low stationary bars until mic input arrives. Muted or disconnected: flat bars and an explicit label. Under reduced motion, change only the label. No animated background.
+- Rail: use one surface with 16px padding. Three 32px checklist rows share one marker column. During a detour, retain the current step and indent a single `Answering question` line beneath it. Below a divider, fit `OpenAI | ElevenLabs | Inworld` in one segmented control. End with a 38px text input and three short prompt chips that wrap rather than truncate.
+- Dock: center a content-width pill 20px above the bottom. Use 6px padding, 4px gaps, 40px controls, and a 26px shell radius. `Join demo` uses warm white fill and dark text. `Mute` and `Reset` stay graphite with visible labels. Use the only elevation shadow here: `0 6px 20px #0003`.
+- Rules: center a 640px maximum content column with 32px insets. Mark the active `Rules` or `Preview` tab with a 2px ink underline. Place the two 36×20px switches at the same right edge in 56px rows. Set the human-approval bar immediately below: approval state on the left, `Publish Live` on the right. Disable publish until approved, with the reason visible in the bar.
+- Preview: three 48px email rows, each with sender, subject, and a right-aligned text badge. Use muted green on pale green for success, ochre on cream for pending, and neutral gray elsewhere. Keep row selection pale blue and reserve the stronger blue outline for Saga's spotlight.

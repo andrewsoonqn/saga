@@ -39,11 +39,11 @@ You are the main orchestrator. Own the clock, `SPEC.md`, integration, Cloud Run 
 
 ### Exact model specs (`delegate_task`)
 
-- **Bounded implementation workers (fast):** `providerInstanceId: "acpRegistry_devin"`, `model: "swe-2-1-medium"` (`options: { mode: "accept-edits", thought_level: "low", speed: "standard" }`, `isolation: "shared"`). Keep each task to 1–3 files with tight line caps so it finishes in 2–4 min. Do not use Devin Cloud (`acpRegistry_devin_cloud`) tonight—local Devin ACP reuses our installed `node_modules/` and `.env.local` directly on `main`.
-- **Complex build / integration / architecture:** `providerInstanceId: "pi"`, `model: "openai-codex/gpt-6.2-sol"` (or `acpRegistry_devin` → `fusion-gpt-6-2-sol-high-sidekick-swe-2-1-medium`).
-- **Initial UI design pass (with reference):** `providerInstanceId: "antigravity"`, `model: "claude-opus-5-5"`.
-- **Async fast adversarial reviews (non-blocking):** `providerInstanceId: "pi"`, `model: "openai-codex/gpt-6.2-astra"` (`options: { thinking: "low" }`, `role: "review"`, `mode: "async"`).
+- **Fast coding / reliability fixes:** `providerInstanceId: "pi"`, `model: "openai-codex/gpt-6.2-sol"` (`options: { thinking: "low" }`, `isolation: "shared"`). (~3x–5x faster than `swe-2-1-medium` with stronger concurrency/reliability catches.)
+- **Async fast adversarial reviews & Mobbin curation (non-blocking):** `providerInstanceId: "pi"`, `model: "openai-codex/gpt-6.2-astra"` (`options: { thinking: "low" }`, `role: "review"`, `mode: "async"`). (~17–43s.)
+- **UI design & polish (with Mobbin refs + `frontend-design` skill):** `providerInstanceId: "antigravity"`, `model: "claude-opus-5-5"` (`options: { thought_level: "medium" }`).
 - **Visual judgment / orchestration:** `providerInstanceId: "antigravity"`, `model: "gemini-4-neon"`.
+- *(Avoid `acpRegistry_devin` `swe-2-1-medium` for hot-loop tasks tonight—10–15 min/pass is too slow on a 150-min clock.)*
 
 ## The 150-minute clock
 

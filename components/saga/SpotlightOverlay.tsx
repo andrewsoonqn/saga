@@ -12,9 +12,16 @@ type Rect = {
   y: number;
   width: number;
   height: number;
+  radius: number;
   containerWidth: number;
   containerHeight: number;
 };
+
+const OFFSET = 3; // gap between target and ring
+const STROKE = 2;
+const LABEL_HEIGHT = 22;
+const LABEL_GAP = 6;
+const LABEL_MAX = 280;
 
 function sameRect(a: Rect | null, b: Rect | null) {
   return Boolean(
@@ -24,6 +31,7 @@ function sameRect(a: Rect | null, b: Rect | null) {
       Math.abs(a.y - b.y) < 0.5 &&
       Math.abs(a.width - b.width) < 0.5 &&
       Math.abs(a.height - b.height) < 0.5 &&
+      a.radius === b.radius &&
       a.containerWidth === b.containerWidth &&
       a.containerHeight === b.containerHeight
   );
@@ -41,17 +49,20 @@ export function SpotlightOverlay({ containerRef, target }: SpotlightOverlayProps
     let frame = 0;
     const measure = () => {
       const container = containerRef.current;
-      const element = container?.querySelector<HTMLElement>(`[data-saga-target="${target.targetId}"]`);
+      const escaped = typeof CSS === "undefined" ? target.targetId : CSS.escape(target.targetId);
+      const element = container?.querySelector<HTMLElement>(`[data-saga-target="${escaped}"]`);
       if (!container || !element || !element.getClientRects().length) {
         setRect(null);
       } else {
         const containerBox = container.getBoundingClientRect();
         const targetBox = element.getBoundingClientRect();
+        const radius = Number.parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
         const next = {
           x: targetBox.left - containerBox.left,
           y: targetBox.top - containerBox.top,
           width: targetBox.width,
           height: targetBox.height,
+          radius,
           containerWidth: containerBox.width,
           containerHeight: containerBox.height,
         };
@@ -61,58 +72,44 @@ export function SpotlightOverlay({ containerRef, target }: SpotlightOverlayProps
     };
 
     frame = requestAnimationFrame(measure);
-    const refresh = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    };
-    window.addEventListener("resize", refresh);
-    window.addEventListener("scroll", refresh, true);
-
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("resize", refresh);
-      window.removeEventListener("scroll", refresh, true);
-    };
+    return () => cancelAnimationFrame(frame);
   }, [containerRef, target]);
 
   if (!target || !rect) return null;
 
-  const pad = 8;
+  const inset = OFFSET + STROKE;
   const ring = {
-    left: Math.max(4, rect.x - pad),
-    top: Math.max(4, rect.y - pad),
-    width: rect.width + pad * 2,
-    height: rect.height + pad * 2,
+    left: Math.max(2, rect.x - inset),
+    top: Math.max(2, rect.y - inset),
+    width: Math.min(rect.width + inset * 2, rect.containerWidth - 4),
+    height: rect.height + inset * 2,
+    borderRadius: Math.min(rect.radius + inset, (rect.height + inset * 2) / 2),
   };
-  const pillWidth = 220;
-  const above = rect.y > 96;
-  const pillLeft = Math.min(
-    Math.max(12, rect.x + rect.width / 2 - pillWidth / 2),
-    Math.max(12, rect.containerWidth - pillWidth - 12)
-  );
-  const pillTop = above
-    ? Math.max(10, ring.top - 62)
-    : Math.min(rect.containerHeight - 54, ring.top + ring.height + 16);
+
+  const flipBelow = ring.top < LABEL_HEIGHT + LABEL_GAP + 4;
+  const labelTop = flipBelow ? ring.top + ring.height + LABEL_GAP : ring.top - LABEL_GAP - LABEL_HEIGHT;
+  const anchorRight = ring.left + LABEL_MAX > rect.containerWidth - 8;
+  const labelPosition = anchorRight
+    ? { right: Math.max(8, rect.containerWidth - (ring.left + ring.width)), top: labelTop }
+    : { left: ring.left, top: labelTop };
 
   return (
     <div className="pointer-events-none absolute inset-0 z-40 overflow-hidden">
-      <div
-        className="absolute rounded-xl border-2 border-cyan-300 shadow-[0_0_0_4px_rgba(34,211,238,0.2),0_0_28px_rgba(34,211,238,0.8)] transition-all duration-150"
-        style={ring}
-      />
-      <div
-        className="absolute h-3.5 w-3.5 rotate-45 bg-cyan-300 shadow-[0_0_14px_rgba(34,211,238,0.9)] transition-all duration-150"
-        style={{
-          left: Math.min(Math.max(14, rect.x + rect.width / 2 - 7), rect.containerWidth - 22),
-          top: above ? ring.top - 11 : ring.top + ring.height + 4,
-        }}
-      />
-      <div
-        className="absolute w-[220px] rounded-full border border-cyan-200/70 bg-neutral-950/95 px-3.5 py-2 text-center text-xs font-semibold text-cyan-50 shadow-2xl transition-all duration-150"
-        style={{ left: pillLeft, top: pillTop }}
-      >
-        {target.label ?? target.targetId}
+      <div key={`${target.targetId}:${target.label ?? ""}`} className="saga-spotlight-in absolute inset-0" aria-hidden="true">
+        <div
+          className="saga-spotlight-move absolute border-2 border-[#426FC7]"
+          style={ring}
+        />
+        <div
+          className="saga-spotlight-move absolute flex h-[22px] max-w-[280px] items-center truncate rounded-[5px] bg-[#294D92] px-2 text-[12px] font-medium leading-none text-white"
+          style={labelPosition}
+        >
+          {target.label ?? target.targetId}
+        </div>
       </div>
+      <span className="sr-only" role="status">
+        {target.label ?? target.targetId}
+      </span>
     </div>
   );
 }

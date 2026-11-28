@@ -119,6 +119,79 @@
     --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* Saga stage: motion kept to the voice bars, spotlight fade, and approval entrance. */
+@keyframes saga-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes saga-rise-in {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@keyframes saga-bar-speak {
+  0% { transform: scaleY(0.17); }
+  100% { transform: scaleY(1); }
+}
+
+@keyframes saga-bar-act {
+  0% { transform: scaleY(0.25); }
+  100% { transform: scaleY(0.5); }
+}
+
+.saga-spotlight-in {
+  animation: saga-fade-in 140ms ease-out both;
+}
+
+.saga-spotlight-move {
+  transition: left 140ms ease-out, top 140ms ease-out, right 140ms ease-out, width 140ms ease-out, height 140ms ease-out;
+}
+
+.saga-approval-in {
+  animation: saga-rise-in 180ms ease-out both;
+}
+
+.saga-bars span {
+  display: block;
+  width: 3px;
+  height: 24px;
+  border-radius: 999px;
+  background: currentColor;
+  transform-origin: center;
+  transform: scaleY(0.125);
+  transition: transform 180ms ease-out, opacity 180ms ease-out;
+}
+
+.saga-bars[data-mode="listening"] span { transform: scaleY(0.25); }
+.saga-bars[data-mode="waiting"] span { transform: scaleY(0.33); }
+.saga-bars[data-mode="offline"] span,
+.saga-bars[data-mode="muted"] span { transform: scaleY(0.125); opacity: 0.55; }
+
+.saga-bars[data-mode="speaking"] span {
+  animation: saga-bar-speak 520ms ease-in-out infinite alternate;
+}
+
+.saga-bars[data-mode="acting"] span {
+  animation: saga-bar-act 900ms ease-in-out infinite alternate;
+}
+
+.saga-bars span:nth-child(1) { animation-delay: -120ms; animation-duration: 610ms; }
+.saga-bars span:nth-child(2) { animation-delay: -380ms; animation-duration: 470ms; }
+.saga-bars span:nth-child(3) { animation-delay: -40ms; animation-duration: 540ms; }
+.saga-bars span:nth-child(4) { animation-delay: -260ms; animation-duration: 430ms; }
+.saga-bars span:nth-child(5) { animation-delay: -190ms; animation-duration: 580ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .saga-spotlight-in,
+  .saga-approval-in { animation: none; }
+  .saga-spotlight-move { transition: none; }
+  .saga-bars span,
+  .saga-bars[data-mode] span { animation: none; transition: none; }
+  .saga-bars[data-mode="speaking"] span,
+  .saga-bars[data-mode="acting"] span { transform: scaleY(0.25); }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

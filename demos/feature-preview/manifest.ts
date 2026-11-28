@@ -48,12 +48,12 @@ export const tourSteps: DemoTourStep[] = [
 
 export const featurePreviewManifest = {
   slug: "feature-preview",
-  title: "AI Inbox Rules feature preview",
+  title: "Inbox rules feature preview",
   screens: [
     {
       id: "rules",
       title: "Rules",
-      summary: "Two autopilot rules control whether drafts are prepared and whether external mail needs approval.",
+      summary: "Two inbox rules control whether drafts are prepared and whether external mail needs approval.",
       targets: [
         { id: "auto-draft-switch", label: "Auto-draft replies", action: "click" },
         { id: "external-approval-switch", label: "Require approval for external emails", action: "click" },
@@ -66,7 +66,7 @@ export const featurePreviewManifest = {
       summary: "Three sample emails show the outcome of the current rules before anything reaches the live inbox.",
       targets: [
         { id: "preview-internal-row", label: "Weekly design sync", action: "highlight" },
-        { id: "preview-external-row", label: "Investor intro — Color / Tova", action: "highlight" },
+        { id: "preview-external-row", label: "Investor intro from Tova", action: "highlight" },
         { id: "preview-renewal-row", label: "Enterprise renewal quote", action: "highlight" },
       ],
     },
