@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js / build
+.next/
+out/
+dist/
+build/
+
+# Secrets & env (NEVER commit)
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+*.log
