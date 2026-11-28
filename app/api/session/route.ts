@@ -65,10 +65,6 @@ function missingEnv(provider: SagaVoiceProvider, code: string, variable: string)
   return jsonError(provider, 503, code, `${variable} is not configured on the server.`);
 }
 
-function sagaInstructions(demoSlug: string | undefined): string {
-  return sagaClientInstructions(demoSlug);
-}
-
 function stringField(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
@@ -344,7 +340,7 @@ export async function POST(request: Request) {
   const demoSlug = stringField(record.demoSlug);
 
   if (provider === "openai") {
-    return createOpenAISession(sagaInstructions(demoSlug));
+    return createOpenAISession(sagaClientInstructions(demoSlug));
   }
 
   if (provider === "elevenlabs") {

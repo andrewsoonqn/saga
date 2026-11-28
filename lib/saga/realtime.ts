@@ -125,6 +125,7 @@ export function sagaClientInstructions(demoSlug?: string, customInstructions?: s
     '3. Navigate to preview and highlight preview-external-row with the label "External email is held for approval". Explain that customer and investor emails stay held for approval.',
     "Only after step 3, ask if the visitor has any questions or wants to publish the rules live.",
     "If the visitor clearly interrupts with a question, call start_detour, answer by driving the UI, and offer to resume the remaining steps. Call resume_tour only if they accept, then continue where you left off.",
+    "PACE: Call at most ONE UI tool (navigate, highlight, or click) per speaking turn. After receiving the tool result, speak 1-2 short, warm sentences explaining what changed on screen BEFORE calling the next tool. Never chain multiple UI actions silently before speaking.",
     "Wait for each tool result before continuing or confirming an action. Only claim success when the observed tool result has ok=true. If ok=false, report the exact failure plainly. Never fabricate a UI action.",
     "Before publishing or taking an irreversible, external-facing, or human-approved action, ask for explicit approval. If approval is refused or not given in the UI, do not retry or claim success.",
     "Available UI tools: get_screen_state, navigate, highlight, click, start_detour, resume_tour.",
@@ -339,11 +340,66 @@ function sendInitialOaiResponse(dc: RTCDataChannel, instructions: string) {
   });
 }
 
+class WebRTCToolPacing {
+  private isAgentSpeaking = false;
+  private isOutputPlaying = false;
+  private readonly waiters = new Map<() => void, boolean>();
+
+  observe(type: unknown): void {
+    if (type === "response.audio.delta" || type === "response.output_audio.delta") {
+      this.isAgentSpeaking = true;
+    } else if (type === "output_audio_buffer.started") {
+      this.isOutputPlaying = true;
+    } else if (type === "output_audio_buffer.stopped" || type === "output_audio_buffer.cleared") {
+      this.isAgentSpeaking = false;
+      this.isOutputPlaying = false;
+    } else if (type === "response.audio.done" || type === "response.output_audio.done") {
+      // Generation can finish while WebRTC is still playing buffered audio.
+      this.isAgentSpeaking = false;
+    } else {
+      return;
+    }
+
+    if (!this.isAgentSpeaking && !this.isOutputPlaying) {
+      for (const [finish, waitsForAudio] of this.waiters) {
+        if (waitsForAudio) finish();
+      }
+    }
+  }
+
+  waitForPlayback(): Promise<void> | undefined {
+    if (this.isAgentSpeaking || this.isOutputPlaying) return this.wait(2000, true);
+  }
+
+  waitForVisualBeat(): Promise<void> {
+    return this.wait(350, false);
+  }
+
+  reset(): void {
+    this.isAgentSpeaking = false;
+    this.isOutputPlaying = false;
+    for (const finish of this.waiters.keys()) finish();
+  }
+
+  private wait(ms: number, waitsForAudio: boolean): Promise<void> {
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        this.waiters.delete(finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, ms);
+      this.waiters.set(finish, waitsForAudio);
+    });
+  }
+}
+
 async function handleOaiFunctionCall(
   event: Record<string, unknown>,
   dc: RTCDataChannel | null | undefined,
   context: AdapterContext,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  pacing: WebRTCToolPacing
 ) {
   const name = stringValue(event.name);
   const callId = stringValue(event.call_id);
@@ -352,12 +408,19 @@ async function handleOaiFunctionCall(
     return;
   }
 
+  const mutatesUI = name === "navigate" || name === "highlight" || name === "click";
+  const playback = mutatesUI ? pacing.waitForPlayback() : undefined;
+  if (playback) await playback;
+  if (!isCurrent()) return;
+
   const result = await executeSagaTool(context, {
     name,
     arguments: typeof event.arguments === "string" ? event.arguments : {},
     callId,
   }, isCurrent);
 
+  if (!isCurrent()) return;
+  if (mutatesUI) await pacing.waitForVisualBeat();
   if (!isCurrent()) return;
   sendJson(dc, {
     type: "conversation.item.create",
@@ -542,6 +605,9 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
   private speechStartedAt: number | null = null;
   private lastMicSample = -Infinity;
   private generation = 0;
+  private autoStepIndex = 1;
+  private autoAdvanceTimer: number | null = null;
+  private readonly toolPacing = new WebRTCToolPacing();
 
   constructor(private readonly context: AdapterContext) {}
 
@@ -643,6 +709,10 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
     this.speechStartedAt ??= now;
     if (now - this.speechStartedAt < 1200 || dc.readyState !== "open") return;
 
+    if (this.autoAdvanceTimer) {
+      window.clearTimeout(this.autoAdvanceTimer);
+      this.autoAdvanceTimer = null;
+    }
     if (this.isResponseActive || this.isAgentSpeaking) sendJson(dc, { type: "response.cancel" });
     // Playback can outlast response.done, so clear queued audio even if generation ended.
     sendJson(dc, { type: "output_audio_buffer.clear" });
@@ -677,22 +747,54 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
       this.isAgentSpeaking = false;
       this.isOutputPlaying = false;
       this.speechStartedAt = null;
+      if (
+        event.type === "output_audio_buffer.stopped" &&
+        !this.interrupted &&
+        !this.isResponseActive &&
+        this.autoStepIndex <= 2 &&
+        !context.tourController?.getState().interrupted
+      ) {
+        const nextStep = this.autoStepIndex;
+        if (this.autoAdvanceTimer) window.clearTimeout(this.autoAdvanceTimer);
+        this.autoAdvanceTimer = window.setTimeout(() => {
+          this.autoAdvanceTimer = null;
+          if (!isCurrent() || this.interrupted || this.isResponseActive || dc.readyState !== "open") return;
+          if (context.tourController?.getState().interrupted) return;
+          const stepPrompt =
+            nextStep === 1
+              ? "Continue smoothly to Step 2 of the walkthrough: highlight and click 'auto-draft-switch' to turn auto-draft replies on, then briefly explain what changed in English."
+              : "Continue smoothly to Step 3 of the walkthrough: call navigate('preview') and highlight('preview-external-row', 'External email is held for approval'), explain that external emails stay held for approval, and then ask if the visitor has any questions or would like to publish these rules.";
+          this.autoStepIndex = nextStep + 1;
+          context.tourController?.advance();
+          sendJson(dc, {
+            type: "response.create",
+            response: { instructions: stepPrompt },
+          });
+        }, 450);
+      }
     } else if (event.type === "error" && this.interrupted &&
       (event.error as { code?: string } | null)?.code === "response_cancel_not_active") {
       // Generation can finish between the mic sample and the server receiving cancel.
       return;
     }
 
+    this.toolPacing.observe(event.type);
     handleOaiTranscriptEvent(event, context);
     handleOaiErrorEvent(event, context);
 
     if (isCurrent() && event.type === "response.function_call_arguments.done") {
-      await handleOaiFunctionCall(event, dc, context, isCurrent);
+      await handleOaiFunctionCall(event, dc, context, isCurrent, this.toolPacing);
     }
   }
 
   private cleanup(): void {
     this.generation++;
+    if (this.autoAdvanceTimer) {
+      window.clearTimeout(this.autoAdvanceTimer);
+      this.autoAdvanceTimer = null;
+    }
+    this.autoStepIndex = 1;
+    this.toolPacing.reset();
     this.stopMicMeter?.();
     this.stopMicMeter = undefined;
     this.isAgentSpeaking = false;
@@ -736,6 +838,9 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
   private session: WebRTCAudioSession | null = null;
   private audioContext: AudioContext | null = null;
   private generation = 0;
+  private autoStepIndex = 1;
+  private autoAdvanceTimer: number | null = null;
+  private readonly toolPacing = new WebRTCToolPacing();
 
   constructor(private readonly context: AdapterContext) {}
 
@@ -872,16 +977,23 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
       return;
     }
 
+    this.toolPacing.observe(event.type);
     handleOaiTranscriptEvent(event, context);
     handleOaiErrorEvent(event, context);
 
     if (isCurrent() && event.type === "response.function_call_arguments.done") {
-      await handleOaiFunctionCall(event, dc, context, isCurrent);
+      await handleOaiFunctionCall(event, dc, context, isCurrent, this.toolPacing);
     }
   }
 
   private cleanup(): void {
     this.generation++;
+    if (this.autoAdvanceTimer) {
+      window.clearTimeout(this.autoAdvanceTimer);
+      this.autoAdvanceTimer = null;
+    }
+    this.autoStepIndex = 1;
+    this.toolPacing.reset();
     cleanupWebRTCAudioSession(this.session);
     this.session = null;
     void this.audioContext?.close().catch(() => undefined);

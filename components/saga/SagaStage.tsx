@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Mic, MicOff, PhoneOff, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Mic, MicOff, PhoneOff, RotateCcw } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -16,16 +16,6 @@ import Avatar from "boring-avatars";
 import { HexWaveform } from "@/components/saga/HexWaveform";
 import { ProviderLogo } from "@/components/saga/ProviderLogo";
 import { SpotlightOverlay } from "@/components/saga/SpotlightOverlay";
-import {
-  Stepper,
-  StepperDescription,
-  StepperIndicator,
-  StepperItem,
-  StepperList,
-  StepperSeparator,
-  StepperTitle,
-  StepperTrigger,
-} from "@/components/ui/stepper";
 import { InboxRulesDemo } from "@/demos/feature-preview/product/InboxRulesDemo";
 import { SagaRealtimeClient, type SagaVoiceProvider } from "@/lib/saga/realtime";
 import { createTourController } from "@/lib/saga/tour";
@@ -547,8 +537,13 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
           </section>
         ) : entry === "choose" ? (
           <section className="w-full max-w-3xl" aria-labelledby="chooser-title">
-            <button type="button" className={`mb-4 rounded px-1 text-sm text-[#BEC4C7] hover:text-white ${focusRing}`} onClick={() => navigateView("welcome")}>
-              ← Back
+            <button
+              type="button"
+              className={`mb-4 inline-flex items-center gap-1.5 rounded px-1 py-0.5 text-sm text-[#BEC4C7] transition-colors hover:text-white ${focusRing}`}
+              onClick={() => navigateView("welcome")}
+            >
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              Back
             </button>
             <h1 id="chooser-title" className="mb-5 text-3xl font-semibold tracking-tight">Explore Saga</h1>
             <div className="grid gap-4 md:grid-cols-2">
@@ -581,8 +576,13 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
         ) : (
           <section className="w-full max-w-2xl" aria-labelledby="studio-page-title">
             <div className="mb-4 flex items-center justify-between">
-              <button type="button" className={`rounded px-1 text-sm text-[#BEC4C7] hover:text-white ${focusRing}`} onClick={() => navigateView("choose")}>
-                ← Back
+              <button
+                type="button"
+                className={`inline-flex items-center gap-1.5 rounded px-1 py-0.5 text-sm text-[#BEC4C7] transition-colors hover:text-white ${focusRing}`}
+                onClick={() => navigateView("choose")}
+              >
+                <ArrowLeft className="size-4" aria-hidden="true" />
+                Back
               </button>
               <button type="button" className={`rounded px-1 text-sm text-[#8A9094] hover:text-white ${focusRing}`} onClick={() => navigateView("welcome")}>
                 Home
@@ -637,8 +637,9 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                 >
                   Finish
                 </button>
-                <button type="submit" className={entryButton}>
-                  Try Saga Walkthrough →
+                <button type="submit" className={`${entryButton} gap-1.5`}>
+                  Try Saga Walkthrough
+                  <ArrowRight className="size-4" aria-hidden="true" />
                 </button>
               </div>
             </form>
@@ -708,74 +709,92 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
 
           <div className="mt-5">
             <h2 className="mb-3 text-[12px] font-medium leading-[17px] text-[#8A9094]">Walkthrough</h2>
-            <Stepper
-              orientation="vertical"
-              value={tourSteps[activeIndex >= 0 ? activeIndex : tourSteps.length - 1]?.id ?? tourSteps[0].id}
-              nonInteractive
-            >
-              <StepperList className="gap-1">
-                {steps.map((step, index) => {
-                  const stepId = tourSteps[index]?.id ?? `step-${index}`;
-                  const completed = step.state === "done";
-                  return (
-                    <StepperItem key={stepId} value={stepId} completed={completed} className="not-last:pb-3">
-                      <StepperTrigger className="items-start gap-3 text-left">
-                        <StepperIndicator className="mt-0.5 size-6 shrink-0 text-[11px]" />
-                        <div className="flex flex-col gap-0.5 pt-0.5">
-                          <StepperTitle
-                            className={`text-[13px] leading-[18px] ${
-                              step.state === "pending" ? "font-normal text-[#7E858A]" : "font-medium text-[#F5F6F4]"
-                            }`}
-                          >
-                            {step.title}
-                          </StepperTitle>
-                          {detour && index === activeIndex ? (
-                            <StepperDescription className="text-[12px] text-[#9DB8EE]">
-                              Answering your question
-                            </StepperDescription>
-                          ) : null}
-                        </div>
-                      </StepperTrigger>
-                      {index < steps.length - 1 ? <StepperSeparator className="mx-3 mt-1" /> : null}
-                    </StepperItem>
-                  );
-                })}
-              </StepperList>
-            </Stepper>
+            <ol className="flex flex-col">
+              {steps.map((step, index) => {
+                const isLast = index === steps.length - 1;
+                const isDone = step.state === "done";
+                const isActive = step.state === "active";
+                return (
+                  <li key={step.title} className="relative flex items-start gap-3 pb-3.5 last:pb-0">
+                    {!isLast ? (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute left-[10px] top-[24px] bottom-[2px] w-px ${
+                          isDone ? "bg-[#8FD3A8]/50" : "bg-white/12"
+                        }`}
+                      />
+                    ) : null}
+                    <span
+                      aria-hidden="true"
+                      className={`mt-0.5 grid size-[21px] shrink-0 place-items-center rounded-full text-[11px] font-medium transition-colors ${
+                        isDone
+                          ? "bg-[#8FD3A8]/18 text-[#8FD3A8] ring-1 ring-[#8FD3A8]/40"
+                          : isActive
+                            ? "bg-[#F5F6F4] text-[#151719]"
+                            : "bg-[#151719] text-[#7E858A] ring-1 ring-white/14"
+                      }`}
+                    >
+                      {isDone ? <Check className="size-3 stroke-[2.5]" /> : index + 1}
+                    </span>
+                    <div className="min-w-0 pt-[1px]">
+                      <p
+                        className={`text-[13px] leading-[18px] ${
+                          isActive
+                            ? "font-medium text-[#F5F6F4]"
+                            : isDone
+                              ? "font-normal text-[#BEC4C7]"
+                              : "font-normal text-[#7E858A]"
+                        }`}
+                      >
+                        {step.title}
+                      </p>
+                      {detour && index === activeIndex ? (
+                        <p className="mt-0.5 text-[12px] leading-[16px] text-[#9DB8EE]">
+                          Answering your question
+                        </p>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
           </div>
 
-          <div className="mt-3 rounded-[9px] bg-[#151719] px-3 py-2" aria-live="polite">
-            {latest ? (
-              <>
-                <div className="flex items-center gap-2 text-[11px] leading-4">
-                  <span className={`size-1.5 shrink-0 rounded-full ${latest.ok ? "bg-[#8FD3A8]" : "bg-[#F08A93]"}`} aria-hidden="true" />
-                  <span className="truncate text-[#D5D9DB]">{latest.detail.replace(/^Observed:\s*/, "")}</span>
-                  {history.length ? (
-                    <button
-                      type="button"
-                      aria-expanded={historyOpen}
-                      onClick={() => setHistoryOpen((open) => !open)}
-                      className={`ml-auto shrink-0 inline-flex items-center gap-0.5 rounded text-[11px] text-[#7E858A] hover:text-[#D5D9DB] ${focusRing}`}
-                    >
-                      <ChevronDown className={`size-3 transition-transform ${historyOpen ? "rotate-180" : ""}`} aria-hidden="true" />
-                      {history.length}
-                    </button>
+          <div className="mt-5 border-t border-white/8 pt-4" aria-live="polite">
+            <h2 className="mb-2 text-[12px] font-medium leading-[17px] text-[#8A9094]">Live UI log</h2>
+            <div className="rounded-[9px] border border-white/8 bg-[#151719] px-3 py-2">
+              {latest ? (
+                <>
+                  <div className="flex items-center gap-2 text-[11px] leading-4">
+                    <span className={`size-1.5 shrink-0 rounded-full ${latest.ok ? "bg-[#8FD3A8]" : "bg-[#F08A93]"}`} aria-hidden="true" />
+                    <span className="truncate text-[#D5D9DB]">{latest.detail.replace(/^Observed:\s*/, "")}</span>
+                    {history.length ? (
+                      <button
+                        type="button"
+                        aria-expanded={historyOpen}
+                        onClick={() => setHistoryOpen((open) => !open)}
+                        className={`ml-auto shrink-0 inline-flex items-center gap-0.5 rounded text-[11px] text-[#7E858A] hover:text-[#D5D9DB] ${focusRing}`}
+                      >
+                        <ChevronDown className={`size-3 transition-transform ${historyOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+                        {history.length}
+                      </button>
+                    ) : null}
+                  </div>
+                  {historyOpen && history.length ? (
+                    <ul className="mt-1.5 flex flex-col gap-1 border-t border-[#2A2E31] pt-1.5">
+                      {history.map((entry) => (
+                        <li key={entry.id} className="flex items-start gap-2 text-[11px] leading-4 text-[#7E858A]">
+                          <span className={`mt-[5px] size-1 shrink-0 rounded-full ${entry.ok ? "bg-[#8FD3A8]" : "bg-[#F08A93]"}`} aria-hidden="true" />
+                          <span className="line-clamp-1">{entry.detail.replace(/^Observed:\s*/, "")}</span>
+                        </li>
+                      ))}
+                    </ul>
                   ) : null}
-                </div>
-                {historyOpen && history.length ? (
-                  <ul className="mt-1.5 flex flex-col gap-1 border-t border-[#2A2E31] pt-1.5">
-                    {history.map((entry) => (
-                      <li key={entry.id} className="flex items-start gap-2 text-[11px] leading-4 text-[#7E858A]">
-                        <span className={`mt-[5px] size-1 shrink-0 rounded-full ${entry.ok ? "bg-[#8FD3A8]" : "bg-[#F08A93]"}`} aria-hidden="true" />
-                        <span className="line-clamp-1">{entry.detail.replace(/^Observed:\s*/, "")}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </>
-            ) : (
-              <p className="truncate text-[11px] leading-4 text-[#6B7276]">Waiting for first product action</p>
-            )}
+                </>
+              ) : (
+                <p className="truncate text-[11px] leading-4 text-[#6B7276]">Waiting for first product action</p>
+              )}
+            </div>
           </div>
 
           <div className="mt-auto pt-3">
@@ -809,7 +828,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
               })}
             </div>
 
-            <div className="mt-2.5 overflow-hidden rounded-xl border border-white/10 bg-[#151719]">
+            <div className="mt-3.5 overflow-hidden rounded-xl border border-white/10 bg-[#151719]">
               <div className="divide-y divide-white/10">
                 <button
                   type="button"
@@ -822,10 +841,10 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                     }
                     void explainExternal();
                   }}
-                  className="grid w-full grid-cols-[1fr_14px] items-center gap-2 px-3 py-1.5 text-left text-[12px] leading-[17px] text-[#D5D9DB] transition-colors hover:bg-white/5 hover:text-[#F5F6F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400"
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] leading-[17px] text-[#D5D9DB] transition-colors hover:bg-white/5 hover:text-[#F5F6F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400"
                 >
-                  <span>What happens to external emails?</span>
-                  <span aria-hidden="true" className="text-[#6B7276]">↗</span>
+                  <span className="truncate">What happens to external emails?</span>
+                  <ArrowUpRight className="size-3.5 shrink-0 text-[#6B7276]" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -838,10 +857,10 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                     }
                     void publishLive();
                   }}
-                  className="grid w-full grid-cols-[1fr_14px] items-center gap-2 px-3 py-1.5 text-left text-[12px] leading-[17px] text-[#D5D9DB] transition-colors hover:bg-white/5 hover:text-[#F5F6F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400"
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] leading-[17px] text-[#D5D9DB] transition-colors hover:bg-white/5 hover:text-[#F5F6F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400"
                 >
-                  <span>Publish Inbox rules</span>
-                  <span aria-hidden="true" className="text-[#6B7276]">↗</span>
+                  <span className="truncate">Publish Inbox rules</span>
+                  <ArrowUpRight className="size-3.5 shrink-0 text-[#6B7276]" aria-hidden="true" />
                 </button>
               </div>
               <form onSubmit={submitText} className="border-t border-white/10">
