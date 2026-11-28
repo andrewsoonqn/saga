@@ -110,16 +110,21 @@ function guardContext(context: AdapterContext, isCurrent: () => boolean): Adapte
   };
 }
 
-function sagaClientInstructions(demoSlug?: string, customInstructions?: string): string {
+export function sagaClientInstructions(demoSlug?: string, customInstructions?: string): string {
   return [
-    "You are Saga, a live voice product demo guide embedded beside a real product UI.",
+    "LANGUAGE: Always speak and transcribe strictly in English. Never switch to Spanish or any other language.",
+    "Saga Voice Agent Directive: You are Saga, a live voice guide who leads the Relay Inbox rules walkthrough by acting in the product UI.",
     demoSlug ? `The current demo is: ${demoSlug}.` : "The current demo is a controlled product feature preview.",
-    "Use the available UI tools to show answers in the interface. Never claim a click, navigation, highlight, publish, or approval unless the observed tool result has ok=true.",
-    "Always wait for tool results before confirming them. If a tool returns ok=false, report that exact failure.",
-    "If the visitor interrupts the walkthrough with a question, call start_detour, answer the detour, then offer to continue and call resume_tour only when accepted.",
-    "Respect human approval refusals for publishing or irreversible actions.",
+    "Screens and targets: rules (auto-draft-switch, external-approval-switch, publish-live-btn); preview (preview-internal-row, preview-external-row, preview-renewal-row).",
+    "At session start, greet the visitor in one sentence and lead all three steps continuously. Do not stop to ask what the visitor wants to do between steps. Use get_screen_state when needed, and navigate to rules first if it is not already open.",
+    '1. Highlight publish-live-btn with the label "Drafts stay safe until published". Explain that Relay starts narrow in draft mode.',
+    "2. Highlight auto-draft-switch, then click auto-draft-switch to enable auto-draft replies if not already enabled. Confirm the observed result.",
+    '3. Navigate to preview and highlight preview-external-row with the label "External email is held for approval". Explain that customer and investor emails stay held for approval.',
+    "Only after step 3, ask if the visitor has any questions or wants to publish the rules live.",
+    "If the visitor clearly interrupts with a question, call start_detour, answer by driving the UI, and offer to resume the remaining steps. Call resume_tour only if they accept, then continue where you left off.",
+    "Wait for each tool result before continuing or confirming an action. Only claim success when the observed tool result has ok=true. If ok=false, report the exact failure plainly. Never fabricate a UI action.",
+    "Before publishing or taking an irreversible, external-facing, or human-approved action, ask for explicit approval. If approval is refused or not given in the UI, do not retry or claim success.",
     "Available UI tools: get_screen_state, navigate, highlight, click, start_detour, resume_tour.",
-    "When the session starts, greet the visitor briefly and begin the guided walkthrough by inspecting the screen state.",
     customInstructions?.trim() ? `Additional host instructions: ${customInstructions.trim()}` : "",
   ]
     .filter(Boolean)
@@ -321,12 +326,12 @@ function sendOaiTextMessage(dc: RTCDataChannel | null | undefined, text: string)
   return sendJson(dc, { type: "response.create" });
 }
 
-function sendInitialOaiResponse(dc: RTCDataChannel | null | undefined) {
+function sendInitialOaiResponse(dc: RTCDataChannel, instructions: string) {
   sendJson(dc, {
     type: "response.create",
     response: {
       instructions:
-        "Greet the visitor briefly, then begin the guided walkthrough. Inspect the current screen with get_screen_state before your first UI action.",
+        `${instructions}\nBegin the 3-step Relay Inbox rules walkthrough now in English. Call your UI tools and narrate continuously through steps 1, 2, and 3 without stopping to ask what the user wants to do.`,
     },
   });
 }
@@ -494,7 +499,7 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
         if (!isCurrent()) return;
         context.onStatus("connected", micTrack ? undefined : "Connected without microphone access; text input is available.");
         if (!isCurrent()) return;
-        sendInitialOaiResponse(dc);
+        sendInitialOaiResponse(dc, sagaClientInstructions(context.demoSlug));
       };
       pc.onconnectionstatechange = () => {
         const state = pc.connectionState;
@@ -660,7 +665,7 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
           type: "session.update",
           session: this.realtimeSessionConfig(),
         });
-        sendInitialOaiResponse(dc);
+        sendInitialOaiResponse(dc, sagaClientInstructions(context.demoSlug, context.instructions));
       };
       pc.onconnectionstatechange = () => {
         const state = pc.connectionState;

@@ -441,19 +441,27 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                 Ask a question and Saga answers by changing what you see on screen.
               </p>
             </div>
-            <fieldset>
-              <legend className="mb-2 text-sm font-medium">Voice track</legend>
-              <div className="flex flex-wrap gap-2">
-                {providers.map(({ id, label }) => (
-                  <label key={id}>
-                    <input type="radio" name="voice-track" value={id} checked={provider === id} onChange={() => setProvider(id)} className="peer sr-only" />
-                    <span className={entryPill}>{label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#393D40] pt-5 text-sm text-[#BEC4C7]">
-              Saga is powered by <ProviderLogo provider={provider} className="h-6 w-auto max-w-[168px] text-[#F5F6F4]" />
+            <div role="radiogroup" aria-label="Voice provider" className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              {providers.map(({ id, label }) => {
+                const selected = provider === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    aria-label={label}
+                    onClick={() => setProvider(id)}
+                    className={`flex h-14 items-center justify-center rounded-xl border px-4 transition-colors ${
+                      selected
+                        ? "border-[#9DB8EE] bg-[#283244] text-white"
+                        : "border-[#393D40] bg-[#151719] text-[#BEC4C7] hover:border-[#4A4F53] hover:text-white"
+                    } ${focusRing}`}
+                  >
+                    <ProviderLogo provider={id} className="h-6 w-auto max-w-[136px]" />
+                  </button>
+                );
+              })}
             </div>
             <button type="button" className={`${entryButton} self-start`} onClick={() => setEntry("chooser")}>
               Continue
@@ -462,49 +470,68 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
         ) : (
           <section className="w-full max-w-5xl" aria-labelledby="chooser-title">
             <button type="button" className={`mb-4 rounded px-1 text-sm text-[#BEC4C7] hover:text-white ${focusRing}`} onClick={() => setEntry("welcome")}>
-              Back to track selection
+              Back
             </button>
-            <h1 id="chooser-title" className="mb-5 text-3xl font-semibold tracking-tight">How are you using Saga?</h1>
+            <h1 id="chooser-title" className="mb-5 text-3xl font-semibold tracking-tight">Choose your view</h1>
             <div className="grid gap-4 md:grid-cols-2">
               <form
                 aria-labelledby="setup-title"
-                className={`${entryCard} flex min-w-0 flex-col gap-5`}
+                className={`${entryCard} flex min-w-0 flex-col gap-4`}
                 onSubmit={(event) => {
                   event.preventDefault();
                   setEntry("stage");
                 }}
               >
-                <div>
-                  <p className="text-sm font-medium text-[#BEC4C7]">Product team</p>
-                  <h2 id="setup-title" className="mt-1 text-xl font-semibold">Set up a demo</h2>
-                </div>
-                <fieldset>
-                  <legend className="mb-2 text-sm font-medium">Your role</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {setupRoles.map((role) => (
-                      <label key={role}>
-                        <input type="radio" name="setup-role" value={role} defaultChecked={role === setupRoles[0]} className="peer sr-only" />
-                        <span className={entryPill}>{role}</span>
-                      </label>
-                    ))}
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">Saga Studio</p>
+                    <h2 id="setup-title" className="mt-1 text-xl font-semibold">Build a product walkthrough</h2>
                   </div>
-                </fieldset>
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  GitHub repo
-                  <input type="url" name="repository" defaultValue="https://github.com/relay-hq/relay" className={`h-10 min-w-0 rounded-lg border border-[#4A4F53] bg-[#151719] px-3 ${focusRing}`} />
-                </label>
-                <p className="text-sm text-[#BEC4C7]"><span className="font-medium text-[#F5F6F4]">Feature scope:</span> Inbox rules &amp; approval flow</p>
-                <button type="submit" className={`${entryButton} mt-auto self-start`}>Generate &amp; preview demo</button>
+                  <span className="rounded-full bg-[#151719] px-2.5 py-1 text-[11px] font-medium text-[#8FD3A8]">
+                    WebMCP detected
+                  </span>
+                </div>
+                <div className="rounded-xl border border-[#323639] bg-[#151719] p-3.5">
+                  <div className="flex items-center justify-between text-xs text-[#8A9094]">
+                    <span>Repository</span>
+                    <span className="font-mono text-[#BEC4C7]">main · 2 screens · 3 controls</span>
+                  </div>
+                  <input
+                    type="url"
+                    name="repository"
+                    aria-label="GitHub repository"
+                    defaultValue="https://github.com/relay-hq/relay"
+                    className={`mt-2 h-9 w-full rounded-lg border border-[#393D40] bg-[#202326] px-3 font-mono text-[13px] text-[#F5F6F4] ${focusRing}`}
+                  />
+                </div>
+                <div className="rounded-xl border border-[#323639] bg-[#151719] p-3.5">
+                  <div className="flex items-center justify-between text-xs text-[#8A9094]">
+                    <span>Demo brief</span>
+                    <span className="font-mono text-[#BEC4C7]">brief.md</span>
+                  </div>
+                  <textarea
+                    rows={2}
+                    aria-label="Demo brief"
+                    defaultValue="Walk visitors through Relay Inbox rules: start in draft mode, turn on auto-draft replies, show external approval guardrail, pause before Publish Live."
+                    className={`mt-2 w-full resize-none rounded-lg border border-[#393D40] bg-[#202326] px-3 py-2 text-[13px] leading-5 text-[#D5D9DB] ${focusRing}`}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-[#8A9094]">
+                  <span>Shareable link: <span className="font-mono text-[#D5D9DB]">/demo/feature-preview</span></span>
+                  <button type="submit" className={entryButton}>Open live studio</button>
+                </div>
               </form>
               <section aria-labelledby="visitor-title" className={`${entryCard} flex min-w-0 flex-col gap-5`}>
                 <div>
-                  <p className="text-sm font-medium text-[#BEC4C7]">Client / Visitor</p>
-                  <h2 id="visitor-title" className="mt-1 text-xl font-semibold">I'm a client learning Relay</h2>
+                  <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">Visitor</p>
+                  <h2 id="visitor-title" className="mt-1 text-xl font-semibold">Join Relay walkthrough</h2>
                 </div>
-                <p className="text-sm leading-6 text-[#BEC4C7]">You're joining a live Saga walkthrough of Relay.</p>
-                <div className="rounded-xl border border-[#393D40] bg-[#151719] p-4 text-sm">
-                  <p className="font-medium">Inbox rules &amp; approval flow</p>
-                  <p className="mt-1 text-[#BEC4C7]">Ask by voice or type if you don't have a mic.</p>
+                <p className="text-sm leading-6 text-[#BEC4C7]">
+                  You're joining a live Saga session for Relay. Saga will walk you through Inbox rules on the real interface and answer your questions by showing them on screen.
+                </p>
+                <div className="rounded-xl border border-[#323639] bg-[#151719] p-4 text-sm">
+                  <p className="font-medium text-[#F5F6F4]">3-step live tour</p>
+                  <p className="mt-1 text-[13px] text-[#AAB0B3]">Draft-only defaults, auto-draft toggle, and external email approvals. Interrupt anytime with a question.</p>
                 </div>
                 <button type="button" className={`${entryButton} mt-auto self-start`} onClick={() => void joinSession()}>
                   Join demo
@@ -533,10 +560,6 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
               </svg>
             </span>
             <span className="text-[13px] font-semibold text-[#F5F6F4]">Relay</span>
-            <div className="ml-3 flex gap-1 text-[11px] font-medium text-[#AAB0B3]">
-              <span className="rounded-full px-2.5 py-0.5">Inbox</span>
-              <span className="rounded-full bg-[#33373B] px-2.5 py-0.5 text-[#F5F6F4]">Settings</span>
-            </div>
             <span className="ml-auto grid size-6 place-items-center rounded-full bg-[#D5E0F7] text-[10px] font-semibold text-[#25334C]">AS</span>
           </div>
 
@@ -723,10 +746,10 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
         aria-label="Call controls"
         className="fixed inset-x-0 bottom-0 z-50 grid justify-items-center gap-2 border-t border-[#2C3033] bg-[#151719] px-6 py-3 md:grid-cols-[1fr_auto_1fr] md:items-center"
       >
-        <div className="flex min-w-0 items-center gap-2 text-[13px] text-[#AAB0B3] md:col-start-1 md:justify-self-start">
-          <span className="font-medium text-[#F5F6F4]">Saga</span>
-          <span aria-hidden="true" className="text-[#4A4F53]">·</span>
-          <span className="truncate">Product guide for Relay</span>
+        <div className="flex min-w-0 items-center md:col-start-1 md:justify-self-start">
+          <h1 className="truncate text-[20px] font-semibold tracking-[-0.02em] text-[#F5F6F4]">
+            Product guide for Relay
+          </h1>
         </div>
         <div className="flex items-center gap-1 rounded-[26px] border border-[#393D40] bg-[#202326] p-1.5 shadow-[0_6px_20px_#0003] md:col-start-2">
           <button

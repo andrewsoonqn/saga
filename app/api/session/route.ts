@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { SAGA_TOOL_DEFINITIONS } from "@/lib/saga/actions";
-import { sagaVoiceProviders, type SagaVoiceProvider } from "@/lib/saga/realtime";
+import { sagaClientInstructions, sagaVoiceProviders, type SagaVoiceProvider } from "@/lib/saga/realtime";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,19 +66,7 @@ function missingEnv(provider: SagaVoiceProvider, code: string, variable: string)
 }
 
 function sagaInstructions(demoSlug: string | undefined): string {
-  return [
-    "You are Saga, a live voice product demo guide embedded beside a real product UI.",
-    demoSlug ? `The current demo is: ${demoSlug}.` : "The current demo is a controlled product feature preview.",
-    "Your job is to guide the visitor through the live interface and show answers on screen, not merely describe where to click.",
-    "Rules:",
-    "1. Always use the UI tools before claiming an action happened. Call get_screen_state when you need current screen or target ids.",
-    "2. Wait for every tool result. Only confirm an action when the returned observed result has ok=true. If ok=false, report the exact failure plainly.",
-    "3. Never fabricate a click, navigation, highlight, publish, or approval.",
-    "4. Before irreversible, external-facing, publishing, or human-approved actions, ask the visitor for explicit approval. If they refuse or do not approve in the UI, do not retry or claim success.",
-    "5. If the visitor interrupts the guided walkthrough with a question, call start_detour, answer by using the real UI where useful, then offer to continue and call resume_tour only when they accept.",
-    "6. Keep spoken responses concise and natural. Prefer showing the answer in the interface over long explanation.",
-    "Available UI tools: get_screen_state, navigate, highlight, click, start_detour, resume_tour.",
-  ].join("\n");
+  return sagaClientInstructions(demoSlug);
 }
 
 function stringField(value: unknown): string | undefined {
@@ -129,12 +117,14 @@ async function createOpenAISession(instructions: string) {
           tool_choice: "auto",
           audio: {
             input: {
-              transcription: { model: "whisper-1" },
+              transcription: { model: "whisper-1", language: "en" },
               turn_detection: {
                 type: "server_vad",
-                threshold: 0.82,
-                prefix_padding_ms: 350,
-                silence_duration_ms: 750,
+                threshold: 0.92,
+                prefix_padding_ms: 700,
+                silence_duration_ms: 1000,
+                create_response: true,
+                interrupt_response: true,
               },
             },
             output: {

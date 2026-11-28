@@ -35,12 +35,16 @@ const logos = {
 export function ProviderLogo({ provider, className }: { provider: SagaVoiceProvider; className?: string }) {
   if (provider === "elevenlabs") {
     return (
-      <span role="img" aria-label="ElevenLabs" className={`inline-flex items-center gap-1.5 font-semibold tracking-tight ${className ?? ""}`}>
-        <svg viewBox="0 0 18 24" fill="currentColor" className="h-[0.95em] w-auto shrink-0" aria-hidden="true">
-          <rect x="2" y="2" width="4.5" height="20" rx="0.5" />
-          <rect x="11" y="2" width="4.5" height="20" rx="0.5" />
+      <span
+        role="img"
+        aria-label="ElevenLabs"
+        className={`inline-flex items-center gap-2 font-semibold tracking-[-0.025em] ${className ?? ""}`}
+      >
+        <svg viewBox="0 0 18 24" fill="currentColor" className="h-[82%] w-auto shrink-0" aria-hidden="true">
+          <rect x="2" y="2" width="4.5" height="20" rx="0.6" />
+          <rect x="11" y="2" width="4.5" height="20" rx="0.6" />
         </svg>
-        <span className="text-[0.82em] leading-none">ElevenLabs</span>
+        <span className="text-[19px] leading-none">ElevenLabs</span>
       </span>
     );
   }

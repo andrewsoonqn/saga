@@ -39,8 +39,8 @@ You are the main orchestrator. Own the clock, `SPEC.md`, integration, Cloud Run 
 
 ### Exact model specs (`delegate_task`)
 
-- **Fast coding / reliability fixes:** `providerInstanceId: "pi"`, `model: "openai-codex/gpt-6.2-sol"` (`options: { thinking: "low" }`, `isolation: "shared"`). (~3x–5x faster than `swe-2-1-medium` with stronger concurrency/reliability catches.)
-- **Async fast adversarial reviews & Mobbin curation (non-blocking):** `providerInstanceId: "pi"`, `model: "openai-codex/gpt-6.2-astra"` (`options: { thinking: "low" }`, `role: "review"`, `mode: "async"`). (~17–43s.)
+- **Fast coding / reliability fixes:** `providerInstanceId: "pi"`, `model: "openai-codex/gpt-6.2-sol"` (`options: { thinking: "medium" }`, `isolation: "shared"`).
+- **Async fast adversarial reviews & Mobbin curation (non-blocking):** `providerInstanceId: "pi"`, `model: "openai-codex/gpt-6.2-astra"` (`options: { thinking: "medium" }`, `role: "review"`, `mode: "async"`).
 - **UI design & polish (with Mobbin refs + `frontend-design` skill):** `providerInstanceId: "antigravity"`, `model: "claude-opus-5-5"` (`options: { thought_level: "medium" }`).
 - **Visual judgment / orchestration:** `providerInstanceId: "antigravity"`, `model: "gemini-4-neon"`.
 - *(Avoid `acpRegistry_devin` `swe-2-1-medium` for hot-loop tasks tonight—10–15 min/pass is too slow on a 150-min clock.)*
