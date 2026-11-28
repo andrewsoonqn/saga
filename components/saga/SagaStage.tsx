@@ -594,14 +594,9 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                 navigateView("studio-preview");
               }}
             >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">Saga Studio</p>
-                  <h1 id="studio-page-title" className="mt-1 text-2xl font-semibold tracking-tight">Relay Inbox rules</h1>
-                </div>
-                <span className="rounded-full bg-[#151719] px-2.5 py-1 text-[11px] font-medium text-[#8FD3A8]">
-                  WebMCP ready
-                </span>
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">Saga Studio</p>
+                <h1 id="studio-page-title" className="mt-1 text-2xl font-semibold tracking-tight">Relay Inbox rules</h1>
               </div>
               <div className="rounded-xl border border-[#323639] bg-[#151719] p-3.5">
                 <div className="flex items-center justify-between text-xs text-[#8A9094]">
