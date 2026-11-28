@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Mic, MicOff, PhoneOff, RotateCcw, ShieldCheck } from "lucide-react";
+import { Check, ChevronDown, Mic, MicOff, PhoneOff, RotateCcw } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -10,7 +10,9 @@ import {
   type ForwardRefExoticComponent,
   type RefAttributes,
 } from "react";
+import { flushSync } from "react-dom";
 
+import { ProviderLogo } from "@/components/saga/ProviderLogo";
 import { SpotlightOverlay } from "@/components/saga/SpotlightOverlay";
 import { InboxRulesDemo } from "@/demos/feature-preview/product/InboxRulesDemo";
 import { SagaRealtimeClient, type SagaVoiceProvider } from "@/lib/saga/realtime";
@@ -52,7 +54,7 @@ const stepTitles = [
 ];
 
 const providers: Array<{ id: Provider; label: string }> = [
-  { id: "openai", label: "OpenAI" },
+  { id: "openai", label: "ChatGPT / OpenAI" },
   { id: "elevenlabs", label: "ElevenLabs" },
   { id: "inworld", label: "Inworld" },
 ];
@@ -85,6 +87,11 @@ const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-[#9DB8EE
 const dockButton = `inline-flex h-10 items-center gap-2 rounded-full px-4 text-[14px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`;
 const chipClass = `rounded-full border border-[#393D40] px-3 py-1.5 text-left text-[12px] font-medium leading-4 text-[#D5D9DB] transition-colors hover:border-[#4A4F53] hover:bg-[#2A2E31] hover:text-[#F5F6F4] ${focusRing}`;
 
+const entryCard = "rounded-2xl border border-[#393D40] bg-[#202326] p-6 shadow-[0_24px_72px_#0004] sm:p-8";
+const entryButton = `inline-flex min-h-11 items-center justify-center rounded-lg bg-[#F3EFE6] px-5 text-sm font-semibold text-[#151719] transition-colors hover:bg-white ${focusRing}`;
+const entryPill = "inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#4A4F53] px-3 text-sm text-[#D5D9DB] transition-colors hover:bg-[#2A2E31] peer-checked:border-[#9DB8EE] peer-checked:bg-[#344058] peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-[#9DB8EE]";
+const setupRoles = ["Full-stack engineer", "Product marketer", "Founder"];
+
 function isActionResult(value: unknown): value is ActionResult {
   return Boolean(
     value &&
@@ -113,28 +120,22 @@ function timeAgo(at: number, now: number) {
   return `${Math.round(seconds / 60)}m ago`;
 }
 
-function VoiceBars({ mode }: { mode: VoiceMode }) {
+function VoiceOrb({ mode }: { mode: VoiceMode }) {
   return (
     <div
-      className={`saga-bars flex size-12 shrink-0 items-center justify-center gap-[3px] rounded-[12px] bg-[#151719] ${voiceTone[mode]}`}
-      data-mode={mode}
+      className="flex size-12 shrink-0 items-center justify-center rounded-[12px] bg-[#151719]"
       aria-hidden="true"
     >
-      <span />
-      <span />
-      <span />
-      <span />
-      <span />
+      <div className="saga-orb size-9 rounded-full" data-mode={mode} />
     </div>
   );
 }
 
-export function SagaStage({ slug }: { slug: string }) {
+export function SagaStage({ slug, initialProvider }: { slug: string; initialProvider: Provider }) {
   const demoRef = useRef<DemoHandle | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const runningRef = useRef(false);
   const runIdRef = useRef(0);
-  const connectingRef = useRef(false);
   const joinedRef = useRef(false);
   const pendingRef = useRef<PendingConfirm | null>(null);
   const speakingTimerRef = useRef<number | null>(null);
@@ -146,7 +147,8 @@ export function SagaStage({ slug }: { slug: string }) {
   const [spotlight, setSpotlight] = useState<SpotlightTarget | null>(null);
   const [pendingConfirm, setPendingConfirmState] = useState<PendingConfirm | null>(null);
   const [presence, setPresence] = useState<Presence>("Ready");
-  const [provider, setProvider] = useState<Provider>("openai");
+  const [provider, setProvider] = useState(initialProvider);
+  const [entry, setEntry] = useState<"welcome" | "chooser" | "stage">("welcome");
   const [joined, setJoinedState] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -169,7 +171,6 @@ export function SagaStage({ slug }: { slug: string }) {
     setPendingConfirmState(pending);
   }, []);
 
-  /** Resolves any open approval as declined and clears the banner. */
   const cancelApproval = useCallback(() => {
     const pending = pendingRef.current;
     pendingRef.current = null;
@@ -195,11 +196,10 @@ export function SagaStage({ slug }: { slug: string }) {
     };
   }, []);
 
-  // Tick for the approval countdown and relative log times.
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), pendingConfirm ? 1000 : 15000);
+    const id = window.setInterval(() => setNow(Date.now()), 15000);
     return () => window.clearInterval(id);
-  }, [pendingConfirm]);
+  }, []);
 
   const syncTour = useCallback(() => {
     const state = tourRef.current?.getState();
@@ -314,32 +314,31 @@ export function SagaStage({ slug }: { slug: string }) {
     realtimeRef.current?.disconnect();
     cancelApproval();
     setJoined(false);
+    setConnecting(false);
+    if (speakingTimerRef.current) window.clearTimeout(speakingTimerRef.current);
     setSessionNote(null);
+    setMuted(false);
     setPresence("Ready");
   }, [cancelApproval, setJoined]);
 
-  const toggleSession = useCallback(async () => {
-    if (connectingRef.current) return;
-    if (joined) {
-      endSession();
-      setSessionError(null);
-      return;
-    }
-
+  const joinSession = async (overrideProvider?: Provider) => {
+    const activeProvider = overrideProvider ?? provider;
+    // Mount the bridge before connecting, without leaving the Join click handler.
+    flushSync(() => setEntry("stage"));
     const bridge = demoRef.current;
     if (!bridge) return;
     setSessionError(null);
     setSessionNote(null);
-    connectingRef.current = true;
     setConnecting(true);
 
     try {
       await realtimeRef.current?.connect({
-        provider,
+        provider: activeProvider,
         demoSlug: slug,
         bridge,
         tourController: tourRef.current,
         onStatus: (status, detail) => {
+          if (status !== "connecting") setConnecting(false);
           if (status === "connected") {
             setJoined(true);
             setPresence("Listening");
@@ -377,14 +376,12 @@ export function SagaStage({ slug }: { slug: string }) {
         },
       });
     } catch (error) {
+      setConnecting(false);
       setJoined(false);
       setPresence("Ready");
       setSessionError(error instanceof Error ? error.message : "The voice session could not start.");
-    } finally {
-      connectingRef.current = false;
-      setConnecting(false);
     }
-  }, [cancelApproval, endSession, idlePresence, joined, provider, remember, setJoined, slug, syncTour]);
+  };
 
   const toggleMute = () => {
     const next = !muted;
@@ -392,11 +389,14 @@ export function SagaStage({ slug }: { slug: string }) {
     realtimeRef.current?.setMuted(next);
   };
 
-  const answerApproval = (approved: boolean) => {
-    const pending = pendingRef.current;
-    pendingRef.current = null;
-    setPendingConfirmState(null);
-    pending?.resolve(approved);
+  const switchProvider = async (nextProvider: Provider) => {
+    if (nextProvider === provider) return;
+    setProvider(nextProvider);
+    setSessionError(null);
+    if (joinedRef.current) {
+      endSession();
+      await joinSession(nextProvider);
+    }
   };
 
   const resetDemo = () => {
@@ -427,23 +427,117 @@ export function SagaStage({ slug }: { slug: string }) {
 
   const latest = log[0];
   const history = log.slice(1);
-  const secondsLeft = pendingConfirm?.expiresAt ? Math.max(0, Math.ceil((pendingConfirm.expiresAt - now) / 1000)) : null;
   const activeIndex = steps.findIndex((step) => step.state === "active");
-  const providerLabel = providers.find((item) => item.id === provider)?.label ?? provider;
+
+  if (entry !== "stage") {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#151719] px-5 py-10 text-[#F5F6F4] antialiased">
+        {entry === "welcome" ? (
+          <section aria-labelledby="welcome-title" className={`${entryCard} flex w-full max-w-xl flex-col gap-6`}>
+            <div>
+              <h1 id="welcome-title" className="text-3xl font-semibold tracking-tight">This is a demo of Saga</h1>
+              <p className="mt-3 text-sm leading-6 text-[#BEC4C7]">
+                Saga joins your visitor in a live voice session and operates the real product UI.<br />
+                Ask a question and Saga answers by changing what you see on screen.
+              </p>
+            </div>
+            <fieldset>
+              <legend className="mb-2 text-sm font-medium">Voice track</legend>
+              <div className="flex flex-wrap gap-2">
+                {providers.map(({ id, label }) => (
+                  <label key={id}>
+                    <input type="radio" name="voice-track" value={id} checked={provider === id} onChange={() => setProvider(id)} className="peer sr-only" />
+                    <span className={entryPill}>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#393D40] pt-5 text-sm text-[#BEC4C7]">
+              Saga is powered by <ProviderLogo provider={provider} className="h-6 w-auto max-w-[168px] text-[#F5F6F4]" />
+            </div>
+            <button type="button" className={`${entryButton} self-start`} onClick={() => setEntry("chooser")}>
+              Continue
+            </button>
+          </section>
+        ) : (
+          <section className="w-full max-w-5xl" aria-labelledby="chooser-title">
+            <button type="button" className={`mb-4 rounded px-1 text-sm text-[#BEC4C7] hover:text-white ${focusRing}`} onClick={() => setEntry("welcome")}>
+              Back to track selection
+            </button>
+            <h1 id="chooser-title" className="mb-5 text-3xl font-semibold tracking-tight">How are you using Saga?</h1>
+            <div className="grid gap-4 md:grid-cols-2">
+              <form
+                aria-labelledby="setup-title"
+                className={`${entryCard} flex min-w-0 flex-col gap-5`}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setEntry("stage");
+                }}
+              >
+                <div>
+                  <p className="text-sm font-medium text-[#BEC4C7]">Product team</p>
+                  <h2 id="setup-title" className="mt-1 text-xl font-semibold">Set up a demo</h2>
+                </div>
+                <fieldset>
+                  <legend className="mb-2 text-sm font-medium">Your role</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {setupRoles.map((role) => (
+                      <label key={role}>
+                        <input type="radio" name="setup-role" value={role} defaultChecked={role === setupRoles[0]} className="peer sr-only" />
+                        <span className={entryPill}>{role}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <label className="flex flex-col gap-2 text-sm font-medium">
+                  GitHub repo
+                  <input type="url" name="repository" defaultValue="https://github.com/relay-hq/relay" className={`h-10 min-w-0 rounded-lg border border-[#4A4F53] bg-[#151719] px-3 ${focusRing}`} />
+                </label>
+                <p className="text-sm text-[#BEC4C7]"><span className="font-medium text-[#F5F6F4]">Feature scope:</span> Inbox rules &amp; approval flow</p>
+                <button type="submit" className={`${entryButton} mt-auto self-start`}>Generate &amp; preview demo</button>
+              </form>
+              <section aria-labelledby="visitor-title" className={`${entryCard} flex min-w-0 flex-col gap-5`}>
+                <div>
+                  <p className="text-sm font-medium text-[#BEC4C7]">Client / Visitor</p>
+                  <h2 id="visitor-title" className="mt-1 text-xl font-semibold">I'm a client learning Relay</h2>
+                </div>
+                <p className="text-sm leading-6 text-[#BEC4C7]">You're joining a live Saga walkthrough of Relay.</p>
+                <div className="rounded-xl border border-[#393D40] bg-[#151719] p-4 text-sm">
+                  <p className="font-medium">Inbox rules &amp; approval flow</p>
+                  <p className="mt-1 text-[#BEC4C7]">Ask by voice or type if you don't have a mic.</p>
+                </div>
+                <button type="button" className={`${entryButton} mt-auto self-start`} onClick={() => void joinSession()}>
+                  Join demo
+                </button>
+              </section>
+            </div>
+          </section>
+        )}
+      </main>
+    );
+  }
 
   return (
     <main className="relative min-h-screen bg-[#151719] text-[#F5F6F4] antialiased">
       <h1 className="sr-only">Saga live demo of Relay Inbox rules</h1>
-      <div className="grid gap-5 p-6 pb-[108px] lg:h-screen lg:grid-cols-[minmax(0,72fr)_minmax(296px,28fr)]">
+      <div className="grid gap-5 p-6 pb-[124px] md:pb-[100px] lg:h-screen lg:grid-cols-[minmax(0,72fr)_minmax(296px,28fr)]">
         {/* Product viewport */}
         <section
           aria-label="Relay product"
           className="relative flex min-h-[560px] flex-col overflow-hidden rounded-[14px] border border-[#393D40] bg-[#FCFCFA]"
         >
           <div className="flex h-9 shrink-0 items-center gap-2 border-b border-[#2C3033] bg-[#202326] px-3.5">
-            <span className="grid size-[18px] place-items-center rounded-[5px] bg-[#F5F6F4] text-[11px] font-bold leading-none text-[#151719]">R</span>
-            <span className="text-[13px] font-medium text-[#D5D9DB]">Relay</span>
-            <span className="ml-auto text-[12px] text-[#7E858A]">Sample workspace</span>
+            <span className="grid size-5 place-items-center rounded-md bg-[#F5F6F4] text-[#151719]">
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="size-3.5">
+                <path d="M2 5h11m-3-3 3 3-3 3M14 11H3m3-3-3 3 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+            <span className="text-[13px] font-semibold text-[#F5F6F4]">Relay</span>
+            <div className="ml-3 flex gap-1 text-[11px] font-medium text-[#AAB0B3]">
+              <span className="rounded-full px-2.5 py-0.5">Inbox</span>
+              <span className="rounded-full bg-[#33373B] px-2.5 py-0.5 text-[#F5F6F4]">Settings</span>
+            </div>
+            <span className="ml-auto grid size-6 place-items-center rounded-full bg-[#D5E0F7] text-[10px] font-semibold text-[#25334C]">AS</span>
           </div>
 
           <div ref={viewportRef} className="relative min-h-0 flex-1 overflow-hidden">
@@ -454,66 +548,22 @@ export function SagaStage({ slug }: { slug: string }) {
               onAction={(entry) => remember({ ...entry, tool: entry.tool ?? "click" })}
             />
             <SpotlightOverlay containerRef={viewportRef} target={spotlight} />
-
-            {pendingConfirm ? (
-              <div
-                role="alertdialog"
-                aria-labelledby="saga-approval-title"
-                aria-describedby="saga-approval-body"
-                className="saga-approval-in absolute inset-x-4 top-4 z-50 mx-auto max-w-[560px] overflow-hidden rounded-[12px] border border-[#3A3E41] bg-[#202326] text-[#F5F6F4] shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
-              >
-                <div className="flex items-start gap-3 px-4 pb-3 pt-4">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#3A3220] text-[#E7C46A]">
-                    <ShieldCheck className="size-4" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p id="saga-approval-title" className="text-[14px] font-semibold leading-5">Saga needs your approval</p>
-                    <p id="saga-approval-body" className="mt-0.5 text-[13px] leading-[18px] text-[#AAB0B3]">
-                      {pendingConfirm.message} Nothing goes live until you approve.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-3 border-t border-[#2E3235] bg-[#1B1E20] px-4 py-2.5">
-                  <span className="text-[12px] tabular-nums text-[#7E858A]">
-                    {secondsLeft !== null ? `Declines automatically in ${secondsLeft}s` : "Waiting for your answer"}
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => answerApproval(false)}
-                      className={`h-8 rounded-[8px] px-3 text-[13px] font-medium text-[#D5D9DB] transition-colors hover:bg-[#2A2E31] ${focusRing}`}
-                    >
-                      Decline
-                    </button>
-                    <button
-                      type="button"
-                      autoFocus
-                      onClick={() => answerApproval(true)}
-                      className={`h-8 rounded-[8px] bg-[#F3EFE6] px-3 text-[13px] font-semibold text-[#151719] transition-colors hover:bg-white ${focusRing}`}
-                    >
-                      Approve and publish
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : null}
           </div>
         </section>
 
         {/* Saga rail */}
         <aside aria-label="Saga" className="flex min-h-0 flex-col overflow-y-auto rounded-[14px] bg-[#202326] p-4">
           <div className="flex items-center gap-3">
-            <VoiceBars mode={voiceMode} />
+            <VoiceOrb mode={voiceMode} />
             <div className="min-w-0 flex-1">
               <p className="text-[16px] font-semibold leading-[22px]">Saga</p>
-              <p className="text-[12px] leading-[17px] text-[#AAB0B3]">Product guide for Relay</p>
             </div>
             <span
               role="status"
               className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-[#151719] px-2.5 text-[12px] font-medium ${voiceTone[voiceMode]}`}
             >
               <span className="size-1.5 rounded-full bg-current" />
-              {voiceLabels[voiceMode]}
+              {connecting && voiceMode === "offline" ? "Connecting" : voiceLabels[voiceMode]}
             </span>
           </div>
 
@@ -594,21 +644,30 @@ export function SagaStage({ slug }: { slug: string }) {
             )}
           </div>
 
-          <div className="my-5 h-px bg-[#2E3235]" />
+          <div className="my-4 h-px bg-[#2E3235]" />
 
-          <div role="radiogroup" aria-label="Voice provider" className="grid grid-cols-3 gap-0.5 rounded-[10px] bg-[#151719] p-0.5">
-            {providers.map((item) => {
-              const selected = provider === item.id;
+          <div
+            role="radiogroup"
+            aria-label="Voice provider"
+            className="grid grid-cols-3 rounded-[9px] bg-[#151719] p-0.5"
+          >
+            {(
+              [
+                { id: "openai", label: "OpenAI" },
+                { id: "elevenlabs", label: "ElevenLabs" },
+                { id: "inworld", label: "Inworld" },
+              ] as const
+            ).map((item) => {
+              const active = provider === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   role="radio"
-                  aria-checked={selected}
-                  disabled={joined || connecting}
-                  onClick={() => setProvider(item.id)}
-                  className={`h-8 rounded-[8px] text-[12px] font-medium transition-colors disabled:cursor-not-allowed ${
-                    selected ? "bg-[#33373B] text-[#F5F6F4]" : "text-[#AAB0B3] hover:text-[#F5F6F4] disabled:hover:text-[#AAB0B3]"
+                  aria-checked={active}
+                  onClick={() => void switchProvider(item.id)}
+                  className={`h-8 rounded-[7px] text-[12px] font-medium transition-colors ${
+                    active ? "bg-[#2C3034] text-[#F5F6F4]" : "text-[#8A9094] hover:text-[#D5D9DB]"
                   } ${focusRing}`}
                 >
                   {item.label}
@@ -617,69 +676,88 @@ export function SagaStage({ slug }: { slug: string }) {
             })}
           </div>
 
-          <form onSubmit={submitText} className="mt-4">
-            <label htmlFor="quick-test" className="text-[12px] font-medium leading-[17px] text-[#AAB0B3]">
-              {joined ? "Type to Saga" : "Try it without a mic"}
-            </label>
-            <input
-              id="quick-test"
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              placeholder="Ask about external emails"
-              className="mt-2 h-[38px] w-full rounded-[8px] border border-[#393D40] bg-[#151719] px-3 text-[14px] text-[#F5F6F4] outline-none transition-colors placeholder:text-[#6B7276] focus:border-[#9DB8EE]"
-            />
-          </form>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={chipClass} onClick={() => void runWalkthrough()}>
-              Run walkthrough
-            </button>
-            <button type="button" className={chipClass} onClick={() => void explainExternal()}>
-              What happens to external emails?
-            </button>
-            <button type="button" className={chipClass} onClick={() => void publishLive()}>
-              Publish Inbox rules
-            </button>
+          <div className="mt-4 overflow-hidden rounded-xl border border-white/10 bg-[#151719]">
+            <div className="divide-y divide-white/10">
+              <button
+                type="button"
+                onClick={() => void runWalkthrough()}
+                className="grid w-full grid-cols-[1fr_16px] items-center gap-2 px-3 py-2 text-left text-[13px] leading-[18px] text-[#D5D9DB] transition-colors hover:bg-white/5 hover:text-[#F5F6F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400"
+              >
+                <span>Run walkthrough</span>
+                <span aria-hidden="true" className="text-[#6B7276]">↗</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void explainExternal()}
+                className="grid w-full grid-cols-[1fr_16px] items-center gap-2 px-3 py-2 text-left text-[13px] leading-[18px] text-[#D5D9DB] transition-colors hover:bg-white/5 hover:text-[#F5F6F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400"
+              >
+                <span>What happens to external emails?</span>
+                <span aria-hidden="true" className="text-[#6B7276]">↗</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void publishLive()}
+                className="grid w-full grid-cols-[1fr_16px] items-center gap-2 px-3 py-2 text-left text-[13px] leading-[18px] text-[#D5D9DB] transition-colors hover:bg-white/5 hover:text-[#F5F6F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400"
+              >
+                <span>Publish Inbox rules</span>
+                <span aria-hidden="true" className="text-[#6B7276]">↗</span>
+              </button>
+            </div>
+            <form onSubmit={submitText} className="border-t border-white/10">
+              <label htmlFor="quick-test" className="sr-only">
+                {joined ? "Type to Saga" : "Try it without a mic"}
+              </label>
+              <input
+                id="quick-test"
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                placeholder={joined ? "Type a question to Saga..." : "Ask without a mic..."}
+                className="h-10 w-full bg-transparent px-3 text-[13px] text-[#F5F6F4] outline-none placeholder:text-[#6B7276]"
+              />
+            </form>
           </div>
         </aside>
       </div>
 
-      {/* Corner metadata, Meet style */}
-      <div className="pointer-events-none fixed bottom-[30px] left-6 hidden items-center gap-3 text-[12px] text-[#AAB0B3] md:flex">
-        <span className="font-medium text-[#F5F6F4]">Relay</span>
-        <span className="h-3 w-px bg-[#393D40]" aria-hidden="true" />
-        <span>Inbox rules</span>
-      </div>
-      <div className="pointer-events-none fixed bottom-[30px] right-6 hidden text-[12px] text-[#7E858A] md:block">
-        Voice by {providerLabel}
-      </div>
-
-      {/* Control dock */}
       <nav
         aria-label="Call controls"
-        className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-1 rounded-[26px] border border-[#393D40] bg-[#202326] p-1.5 shadow-[0_6px_20px_#0003]"
+        className="fixed inset-x-0 bottom-0 z-50 grid justify-items-center gap-2 border-t border-[#2C3033] bg-[#151719] px-6 py-3 md:grid-cols-[1fr_auto_1fr] md:items-center"
       >
-        <button
-          type="button"
-          onClick={() => void toggleSession()}
-          disabled={connecting}
-          className={`${dockButton} ${joined ? "bg-[#33373B] text-[#F5F6F4] hover:bg-[#3D4246]" : "bg-[#F3EFE6] text-[#151719] hover:bg-white"}`}
-        >
-          {joined ? <PhoneOff className="size-4" aria-hidden="true" /> : null}
-          {connecting ? "Joining" : joined ? "End demo" : "Join demo"}
-        </button>
-        <button
-          type="button"
-          onClick={toggleMute}
-          aria-pressed={muted}
-          className={`${dockButton} ${muted ? "bg-[#3A2225] text-[#F2B8BE] hover:bg-[#45282C]" : "text-[#F5F6F4] hover:bg-[#2A2E31]"}`}
-        >
-          {muted ? <MicOff className="size-4" aria-hidden="true" /> : <Mic className="size-4" aria-hidden="true" />}
-          {muted ? "Unmute" : "Mute"}
-        </button>
-        <button type="button" onClick={resetDemo} className={`${dockButton} text-[#F5F6F4] hover:bg-[#2A2E31]`}>
-          <RotateCcw className="size-4" aria-hidden="true" />
-          Reset
-        </button>
+        <div className="flex min-w-0 items-center gap-2 text-[13px] text-[#AAB0B3] md:col-start-1 md:justify-self-start">
+          <span className="font-medium text-[#F5F6F4]">Saga</span>
+          <span aria-hidden="true" className="text-[#4A4F53]">·</span>
+          <span className="truncate">Product guide for Relay</span>
+        </div>
+        <div className="flex items-center gap-1 rounded-[26px] border border-[#393D40] bg-[#202326] p-1.5 shadow-[0_6px_20px_#0003] md:col-start-2">
+          <button
+            type="button"
+            onClick={toggleMute}
+            disabled={!joined}
+            aria-pressed={muted}
+            className={`${dockButton} ${muted ? "bg-[#3A2225] text-[#F2B8BE] hover:bg-[#45282C]" : "text-[#F5F6F4] hover:bg-[#2A2E31]"}`}
+          >
+            {muted ? <MicOff className="size-4" aria-hidden="true" /> : <Mic className="size-4" aria-hidden="true" />}
+            {muted ? "Unmute" : "Mute"}
+          </button>
+          <button type="button" onClick={resetDemo} className={`${dockButton} text-[#F5F6F4] hover:bg-[#2A2E31]`}>
+            <RotateCcw className="size-4" aria-hidden="true" />
+            Reset
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              resetDemo();
+              setEntry("chooser");
+            }}
+            className={`${dockButton} bg-[#3A2225] text-[#F2B8BE] hover:bg-[#45282C]`}
+          >
+            <PhoneOff className="size-4" aria-hidden="true" />
+            End
+          </button>
+        </div>
+        <div className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[12px] text-[#AAB0B3] md:justify-self-end">
+          Voice by <ProviderLogo provider={provider} className="h-6 w-auto max-w-[132px] text-[#F5F6F4]" />
+        </div>
       </nav>
     </main>
   );

@@ -960,17 +960,6 @@ class ElevenLabsRealtimeConnection implements RealtimeProviderAdapter {
 
       ws.send(JSON.stringify({
         type: "conversation_initiation_client_data",
-        conversation_config_override: {
-          agent: {
-            prompt: {
-              prompt: sagaClientInstructions(this.context.demoSlug, this.context.instructions),
-            },
-            first_message: "Hi, I'm Saga. I'll walk you through the live product interface.",
-          },
-        },
-        dynamic_variables: {
-          demo_slug: this.context.demoSlug ?? "",
-        },
       }));
 
       context.onStatus("connected");

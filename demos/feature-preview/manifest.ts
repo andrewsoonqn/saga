@@ -35,7 +35,7 @@ export const tourSteps: DemoTourStep[] = [
   {
     id: "preview-outcomes",
     screenId: "preview",
-    title: "Preview how internal and external emails are handled",
+    title: "Show how the inbox handles internal and external emails",
     targetIds: ["preview-internal-row", "preview-external-row", "preview-renewal-row"],
   },
   {
@@ -48,7 +48,7 @@ export const tourSteps: DemoTourStep[] = [
 
 export const featurePreviewManifest = {
   slug: "feature-preview",
-  title: "Inbox rules feature preview",
+  title: "Relay Inbox rules",
   screens: [
     {
       id: "rules",
@@ -62,8 +62,8 @@ export const featurePreviewManifest = {
     },
     {
       id: "preview",
-      title: "Preview",
-      summary: "Three sample emails show the outcome of the current rules before anything reaches the live inbox.",
+      title: "Inbox",
+      summary: "Three inbox threads show how the current rules handle replies.",
       targets: [
         { id: "preview-internal-row", label: "Weekly design sync", action: "highlight" },
         { id: "preview-external-row", label: "Investor intro from Tova", action: "highlight" },

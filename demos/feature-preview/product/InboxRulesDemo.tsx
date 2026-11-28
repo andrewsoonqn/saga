@@ -46,8 +46,8 @@ const emails = [
 ];
 
 const tabClass = "relative -mb-px h-10 border-b-2 border-transparent px-0.5 text-[14px] font-medium leading-5 text-[#606761] outline-none transition-colors hover:text-[#202321] focus-visible:text-[#202321] focus-visible:underline data-selected:border-[#202321] data-selected:text-[#202321]";
-const switchClass = "relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full bg-[#C9CEC8] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#202321] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FCFCFA] data-checked:bg-[#2E7D57]";
-const thumbClass = "absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-transform duration-150 data-checked:translate-x-4";
+const switchClass = "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border-0 p-0.5 mt-0 cursor-pointer bg-[#C9CEC8] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#202321] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FCFCFA] data-checked:bg-[#2E7D57]";
+const thumbClass = "ms-0 size-4 shrink-0 rounded-full bg-white shadow-sm transition-transform duration-150 data-checked:translate-x-4 rtl:data-checked:-translate-x-4";
 
 function nextFrame() {
   return new Promise<void>((resolve) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 0)));
@@ -80,14 +80,12 @@ export const InboxRulesDemo = React.forwardRef<InboxRulesDemoHandle, InboxRulesD
   const [autoDraft, setAutoDraft] = React.useState(false);
   const [externalApproval, setExternalApproval] = React.useState(true);
   const [published, setPublished] = React.useState(false);
-  const [awaiting, setAwaiting] = React.useState(false);
+  const [pendingConfirm, setPendingConfirm] = React.useState<PendingConfirm | null>(null);
+  const [secondsLeft, setSecondsLeft] = React.useState(0);
   const stateRef = React.useRef({ screen: "rules" as ScreenId, autoDraft: false, externalApproval: true, published: false });
   React.useEffect(() => { propsRef.current = { onPendingConfirmChange, onHighlight, onAction }; });
 
   const requestConfirm = React.useCallback((message: string, signal?: AbortSignal) => new Promise<boolean>((resolve) => {
-    if (!propsRef.current.onPendingConfirmChange) {
-      const approved = window.confirm(message); confirmationsRef.current.push(approved); lastEndRef.current = approved ? "approved" : "declined"; resolve(approved); return;
-    }
     // A newer request supersedes any older one.
     pendingRef.current?.resolve(false, "cancelled");
     let settled = false;
@@ -98,6 +96,7 @@ export const InboxRulesDemo = React.forwardRef<InboxRulesDemoHandle, InboxRulesD
       expiresAt: Date.now() + APPROVAL_TIMEOUT_MS,
       resolve: (approved, reason) => {
         if (settled) return;
+        if (approved && Date.now() >= pending.expiresAt) { approved = false; reason = "expired"; }
         settled = true;
         if (timer) clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
@@ -105,19 +104,28 @@ export const InboxRulesDemo = React.forwardRef<InboxRulesDemoHandle, InboxRulesD
         lastEndRef.current = approved ? "approved" : reason ?? "declined";
         if (pendingRef.current === pending) {
           pendingRef.current = null;
-          setAwaiting(false);
+          setPendingConfirm(null);
           propsRef.current.onPendingConfirmChange?.(null);
         }
         resolve(approved);
       },
     };
     pendingRef.current = pending;
-    setAwaiting(true);
-    propsRef.current.onPendingConfirmChange(pending);
+    setSecondsLeft(APPROVAL_TIMEOUT_MS / 1000);
+    setPendingConfirm(pending);
+    propsRef.current.onPendingConfirmChange?.(pending);
     timer = setTimeout(() => pending.resolve(false, "expired"), APPROVAL_TIMEOUT_MS);
     if (signal?.aborted) pending.resolve(false, "cancelled");
     else signal?.addEventListener("abort", onAbort, { once: true });
   }), []);
+
+  React.useEffect(() => {
+    if (!pendingConfirm) return;
+    const tick = () => setSecondsLeft(Math.max(0, Math.ceil((pendingConfirm.expiresAt - Date.now()) / 1000)));
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [pendingConfirm]);
 
   React.useEffect(() => {
     const agent = createAgent({
@@ -145,7 +153,7 @@ export const InboxRulesDemo = React.forwardRef<InboxRulesDemoHandle, InboxRulesD
   function navigate(screenId: string): Result {
     if (screenId !== "rules" && screenId !== "preview") return result(false, `Cannot navigate to "${screenId}" because it is not a demo screen.`);
     setScreenObserved(screenId); propsRef.current.onHighlight?.(null);
-    return result(true, `Observed: ${screenId === "rules" ? "Rules" : "Preview"} screen is showing.`);
+    return result(true, `Observed: ${screenId === "rules" ? "Rules" : "Inbox"} screen is showing.`);
   }
   function highlight(targetId: string, label?: string): Result {
     const element = findTarget(targetId);
@@ -189,6 +197,7 @@ export const InboxRulesDemo = React.forwardRef<InboxRulesDemoHandle, InboxRulesD
   }
 
   async function clickPublish(): Promise<Result> {
+    if (pendingRef.current) return result(false, "Publish Live is already waiting for approval.");
     const element = findTarget("publish-live-btn");
     if (!visible(element)) return result(false, "Cannot click Publish Live because it is not visible on this screen.");
     if (stateRef.current.published) return result(true, "Already published");
@@ -224,7 +233,7 @@ export const InboxRulesDemo = React.forwardRef<InboxRulesDemoHandle, InboxRulesD
     pendingRef.current?.resolve(false, "cancelled");
     approvedClickRef.current = false;
     stateRef.current = { screen: "rules", autoDraft: false, externalApproval: true, published: false };
-    flushSync(() => { setScreen("rules"); setAutoDraft(false); setExternalApproval(true); setPublished(false); setAwaiting(false); });
+    flushSync(() => { setScreen("rules"); setAutoDraft(false); setExternalApproval(true); setPublished(false); setPendingConfirm(null); });
     propsRef.current.onHighlight?.(null);
   }
   React.useImperativeHandle(ref, () => ({
@@ -243,11 +252,9 @@ export const InboxRulesDemo = React.forwardRef<InboxRulesDemoHandle, InboxRulesD
     { key: "externalApproval" as const, label: labels["external-approval-switch"], description: "Holds customer, investor, and vendor replies until a person approves them.", checked: externalApproval, setChecked: setExternalApproval, targetId: "external-approval-switch" },
   ];
 
-  const approval = published
-    ? { dot: "bg-[#2E7D57]", title: "Published live", body: "Inbox rules now apply to new mail in the live inbox." }
-    : awaiting
-      ? { dot: "bg-[#C08A1E]", title: "Waiting for your approval", body: "Approve or decline the request above. Publish stays locked until then." }
-      : { dot: "bg-[#9AA19B]", title: "Human approval required", body: "Saga cannot publish Inbox rules without your confirmation." };
+  function answerApproval(approved: boolean) {
+    flushSync(() => pendingRef.current?.resolve(approved));
+  }
 
   return (
     <div ref={rootRef} className="flex h-full min-h-[34rem] flex-col bg-[#FCFCFA] text-[#202321]">
@@ -259,14 +266,10 @@ export const InboxRulesDemo = React.forwardRef<InboxRulesDemoHandle, InboxRulesD
                 <p className="text-[12px] leading-[17px] text-[#606761]">Settings</p>
                 <h2 className="mt-0.5 text-[24px] font-semibold leading-[30px] tracking-[-0.01em]">Inbox rules</h2>
               </div>
-              <span className={`mb-1 inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium ${published ? "bg-[#E7F3EA] text-[#2F6B47]" : "bg-[#EEF0EC] text-[#5B615D]"}`}>
-                <span className={`size-1.5 rounded-full ${published ? "bg-[#2E7D57]" : "bg-[#9AA19B]"}`} />
-                {published ? "Live" : "Draft"}
-              </span>
             </header>
             <TabsList aria-label="Inbox rules sections" className="mt-5 flex gap-6">
               <TabsTab value="rules" data-saga-target="rules-tab" className={tabClass}>Rules</TabsTab>
-              <TabsTab value="preview" data-saga-target="preview-tab" className={tabClass}>Preview</TabsTab>
+              <TabsTab value="preview" data-saga-target="preview-tab" className={tabClass}>Inbox</TabsTab>
             </TabsList>
           </div>
         </div>
@@ -282,39 +285,47 @@ export const InboxRulesDemo = React.forwardRef<InboxRulesDemoHandle, InboxRulesD
                     <span className="block text-[14px] font-medium leading-5">{row.label}</span>
                     <span className="mt-0.5 block text-[12px] leading-[17px] text-[#606761]">{row.description}</span>
                   </span>
-                  <Switch checked={row.checked} onCheckedChange={(next) => { stateRef.current[row.key] = next; row.setChecked(next); }} data-saga-target={row.targetId} aria-label={row.label} className={switchClass}><SwitchThumb className={thumbClass} /></Switch>
+                  <Switch checked={row.checked} onCheckedChange={(next) => { stateRef.current[row.key] = next; row.setChecked(next); stateRef.current.published = false; setPublished(false); }} data-saga-target={row.targetId} aria-label={row.label} className={switchClass}><SwitchThumb className={thumbClass} /></Switch>
                 </label>
               ))}
             </div>
 
-            <div className={`mt-6 flex items-center justify-between gap-4 rounded-[10px] border px-4 py-3 transition-colors ${awaiting ? "border-[#E6CF95] bg-[#FBF3DC]" : "border-[#DFE3DE] bg-[#F5F6F2]"}`}>
-              <div className="flex min-w-0 items-start gap-2.5">
-                <span className={`mt-[7px] size-2 shrink-0 rounded-full ${approval.dot}`} />
-                <div className="min-w-0">
-                  <p className="text-[14px] font-medium leading-5">{approval.title}</p>
-                  <p id="publish-approval-state" className="mt-0.5 text-[12px] leading-[17px] text-[#606761]">{approval.body}</p>
-                </div>
+            <footer className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <p id="publish-approval-state" role="status" className="text-[12px] leading-[17px] text-[#606761]">
+                {published ? "Rules are live." : "Changes are not saved yet. Push Publish to save."}
+              </p>
+              <div className="relative ml-auto flex items-center gap-2">
+                <Button
+                  data-saga-target="publish-live-btn"
+                  data-agent-confirm={PUBLISH_MESSAGE}
+                  disabled={published}
+                  aria-describedby="publish-approval-state"
+                  aria-hidden={pendingConfirm ? true : undefined}
+                  tabIndex={pendingConfirm ? -1 : undefined}
+                  onClick={onPublishClick}
+                  className={`h-9 shrink-0 rounded-[8px] border-0 bg-[#202321] px-3.5 text-[14px] font-medium text-[#FCFCFA] outline-none transition-colors hover:bg-[#363A37] focus-visible:ring-2 focus-visible:ring-[#202321] focus-visible:ring-offset-2 disabled:bg-[#E7F3EA] disabled:text-[#2F6B47] ${pendingConfirm ? "pointer-events-none absolute right-0 opacity-0" : ""}`}
+                >
+                  {published ? "Published" : "Publish Live"}
+                </Button>
+                {pendingConfirm && (
+                  <div role="group" aria-label={pendingConfirm.message} className="flex items-center gap-2">
+                    <span role="timer" aria-label={`${secondsLeft} seconds left to confirm`} className="w-7 text-right text-[12px] tabular-nums text-[#606761]">{secondsLeft}s</span>
+                    <Button onClick={() => answerApproval(false)} className="h-9 rounded-[8px] border-0 bg-transparent px-2.5 text-[13px] text-[#606761] transition-colors hover:bg-[#EEF0EC] focus-visible:ring-2 focus-visible:ring-[#202321]">
+                      <span aria-hidden="true">✕</span> Cancel
+                    </Button>
+                    <Button onClick={() => answerApproval(true)} className="h-9 rounded-[8px] border-0 bg-[#286B4A] px-3 text-[13px] text-white transition-colors hover:bg-[#21583D] focus-visible:ring-2 focus-visible:ring-[#286B4A]">
+                      <span aria-hidden="true">✓</span> Confirm
+                    </Button>
+                  </div>
+                )}
               </div>
-              <Button
-                data-saga-target="publish-live-btn"
-                data-agent-confirm={PUBLISH_MESSAGE}
-                disabled={published}
-                aria-describedby="publish-approval-state"
-                data-awaiting={awaiting ? "" : undefined}
-                onClick={onPublishClick}
-                className="h-9 shrink-0 rounded-[8px] bg-[#202321] px-3.5 text-[14px] font-medium text-[#FCFCFA] outline-none transition-colors hover:bg-[#363A37] focus-visible:ring-2 focus-visible:ring-[#202321] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[#D5D9D3] disabled:text-[#606761] data-awaiting:pointer-events-none data-awaiting:bg-[#D5D9D3] data-awaiting:text-[#606761]"
-              >
-                {published ? "Published" : "Publish Live"}
-              </Button>
-            </div>
+            </footer>
           </div>
         </TabsPanel>
 
         <TabsPanel value="preview" className="min-h-0 flex-1 overflow-y-auto outline-none">
           <div className="mx-auto w-full max-w-[640px] px-8 py-6">
-            <h3 className="text-[16px] font-semibold leading-[22px]">Outcome preview</h3>
-            <p className="mt-1 text-[12px] leading-[17px] text-[#606761]">Status updates from the two rules before anything reaches the live inbox.</p>
-            <div className="mt-3 border-y border-[#DFE3DE]">
+            <div className="border-y border-[#DFE3DE]">
               {emails.map((email) => {
                 const badge = outcome(email.kind, autoDraft, externalApproval);
                 const tone = badge === "Auto-draft" ? "bg-[#E7F3EA] text-[#2F6B47]" : badge === "Held for approval" ? "bg-[#FBF3DC] text-[#8A6212]" : "bg-[#EEF0EC] text-[#5B615D]";
