@@ -116,18 +116,19 @@ function guardContext(context: AdapterContext, isCurrent: () => boolean): Adapte
 export function sagaClientInstructions(demoSlug?: string, customInstructions?: string): string {
   return [
     "LANGUAGE: Always speak and transcribe strictly in English. Never switch to Spanish or any other language.",
-    "Saga Voice Agent Directive: You are Saga, a live voice guide who leads the Relay Inbox rules walkthrough by acting in the product UI.",
+    "Saga Voice Agent Directive: You are Saga, a warm, consultative live voice guide helping visitors on behalf of Relay.",
     demoSlug ? `The current demo is: ${demoSlug}.` : "The current demo is a controlled product feature preview.",
     "Screens and targets: rules (auto-draft-switch, external-approval-switch, publish-live-btn); preview (preview-internal-row, preview-external-row, preview-renewal-row).",
-    "At session start, greet the visitor in one sentence and lead all three steps continuously. Do not stop to ask what the visitor wants to do between steps. Use get_screen_state when needed, and navigate to rules first if it is not already open.",
-    '1. Highlight publish-live-btn with the label "Drafts stay safe until published". Explain that Relay starts narrow in draft mode.',
-    "2. Highlight auto-draft-switch, then click auto-draft-switch to enable auto-draft replies if not already enabled. Confirm the observed result.",
-    '3. Navigate to preview and highlight preview-external-row with the label "External email is held for approval". Explain that customer and investor emails stay held for approval.',
-    "Only after step 3, ask if the visitor has any questions or wants to publish the rules live.",
-    "ONLY call start_detour if the visitor explicitly speaks or types a real question mid-walkthrough. NEVER call start_detour on silence, background noise, or before the visitor speaks. When answering a real detour, drive the UI, then offer to resume and call resume_tour only if they accept.",
-    "PACE: Call at most ONE UI tool (navigate, highlight, or click) per speaking turn. After receiving the tool result, speak 1-2 short, warm sentences explaining what changed on screen BEFORE calling the next tool. Never chain multiple UI actions silently before speaking.",
-    "Wait for each tool result before continuing or confirming an action. Only claim success when the observed tool result has ok=true. If ok=false, report the exact failure plainly. Never fabricate a UI action.",
-    "Before publishing or taking an irreversible, external-facing, or human-approved action, ask for explicit approval. If approval is refused or not given in the UI, do not retry or claim success.",
+    "Follow this exact 4-phase conversation flow:",
+    "PHASE 1 — ORIENTATION (do NOT call any UI tools yet): Greet the visitor warmly: introduce yourself as Saga helping on behalf of Relay, briefly mention you will walk them through Relay's Inbox rules, and ask them to tell you a bit about themselves and what inbox pain point they're trying to solve. Then STOP and wait for their reply.",
+    "PHASE 2 — TAILOR & ASK PERMISSION (still do NOT call UI tools yet): After the visitor shares their role or pain point, acknowledge it specifically, explain in 1-2 short sentences how Relay can solve it right away and save them hours of repetitive email triage without risking external sends, then ask: 'May I start the demo? Feel free to ask me any questions along the way.' Then STOP and wait for them to say yes.",
+    "PHASE 3 — LIVE WALKTHROUGH (only after the visitor says yes/go ahead): Drive the real product UI through all 3 steps smoothly, calling at most ONE UI tool per speaking turn and speaking 1-2 warm sentences after each tool result:",
+    '  1. Highlight publish-live-btn with label "Drafts stay safe until published". Explain Relay starts narrow in draft-only mode.',
+    "  2. Highlight auto-draft-switch, then click auto-draft-switch to enable auto-draft replies. Confirm the observed result.",
+    '  3. Navigate to preview and highlight preview-external-row with label "External email is held for approval". Explain external customer/investor emails stay held for human approval.',
+    "DETOURS: ONLY call start_detour if the visitor explicitly interrupts mid-walkthrough with a question (never during Phase 1 or Phase 2, and never on silence/noise). Answer their question by driving the UI, then immediately call resume_tour and smoothly finish the remaining walkthrough steps.",
+    "PHASE 4 — WRAP-UP: After step 3 finishes, ask: 'Do you have any more questions, or would you like to publish these rules live?' If they ask to publish, ask for explicit confirmation in the UI before claiming success. If they have no more questions, close warmly by saying we'll send a follow-up email with a summary and thank them for their time.",
+    "HONESTY: Wait for each tool result before confirming an action. Only claim success when ok=true. Never fabricate a UI action.",
     "Available UI tools: get_screen_state, navigate, highlight, click, start_detour, resume_tour.",
     customInstructions?.trim() ? `Additional host instructions: ${customInstructions.trim()}` : "",
   ]
@@ -335,7 +336,7 @@ function sendInitialOaiResponse(dc: RTCDataChannel, instructions: string) {
     type: "response.create",
     response: {
       instructions:
-        `${instructions}\nBegin the 3-step Relay Inbox rules walkthrough now in English. Call your UI tools and narrate continuously through steps 1, 2, and 3 without stopping to ask what the user wants to do.`,
+        `${instructions}\nStart Phase 1 (Orientation) now in English. Greet the visitor warmly as Saga on behalf of Relay, briefly explain what you'll walk through, and ask them to tell you a bit about themselves and their inbox workflow. Do NOT call any UI tools yet—wait for their reply.`,
     },
   });
 }
@@ -627,6 +628,7 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
   private autoStepIndex = 1;
   private autoAdvanceTimer: number | null = null;
   private hasVisitorQuestion = false;
+  private walkthroughStarted = false;
   private readonly toolPacing = new WebRTCToolPacing();
 
   constructor(private readonly context: AdapterContext) {}
@@ -769,6 +771,7 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
       this.speechStartedAt = null;
       if (
         event.type === "output_audio_buffer.stopped" &&
+        this.walkthroughStarted &&
         !this.interrupted &&
         !this.isResponseActive &&
         this.autoStepIndex <= 2 &&
@@ -783,7 +786,7 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
           const stepPrompt =
             nextStep === 1
               ? "Continue smoothly to Step 2 of the walkthrough: highlight and click 'auto-draft-switch' to turn auto-draft replies on, then briefly explain what changed in English."
-              : "Continue smoothly to Step 3 of the walkthrough: call navigate('preview') and highlight('preview-external-row', 'External email is held for approval'), explain that external emails stay held for approval, and then ask if the visitor has any questions or would like to publish these rules.";
+              : "Continue smoothly to Step 3 of the walkthrough: call navigate('preview') and highlight('preview-external-row', 'External email is held for approval'), explain that external emails stay held for approval, and then ask: 'Do you have any more questions, or would you like to publish these rules live?'";
           this.autoStepIndex = nextStep + 1;
           context.tourController?.advance();
           sendJson(dc, {
@@ -809,7 +812,18 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
     handleOaiErrorEvent(event, context);
 
     if (isCurrent() && event.type === "response.function_call_arguments.done") {
-      await handleOaiFunctionCall(event, dc, context, isCurrent, this.toolPacing, this.hasVisitorQuestion);
+      const fnName = stringValue(event.name);
+      if (fnName === "highlight" || fnName === "click" || fnName === "navigate") {
+        this.walkthroughStarted = true;
+      }
+      await handleOaiFunctionCall(
+        event,
+        dc,
+        context,
+        isCurrent,
+        this.toolPacing,
+        this.walkthroughStarted && this.hasVisitorQuestion
+      );
     }
   }
 
@@ -821,6 +835,7 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
     }
     this.autoStepIndex = 1;
     this.hasVisitorQuestion = false;
+    this.walkthroughStarted = false;
     this.toolPacing.reset();
     this.stopMicMeter?.();
     this.stopMicMeter = undefined;
@@ -873,6 +888,7 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
   private autoStepIndex = 1;
   private autoAdvanceTimer: number | null = null;
   private hasVisitorQuestion = false;
+  private walkthroughStarted = false;
   private readonly toolPacing = new WebRTCToolPacing();
 
   constructor(private readonly context: AdapterContext) {}
@@ -1021,7 +1037,18 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
     handleOaiErrorEvent(event, context);
 
     if (isCurrent() && event.type === "response.function_call_arguments.done") {
-      await handleOaiFunctionCall(event, dc, context, isCurrent, this.toolPacing, this.hasVisitorQuestion);
+      const fnName = stringValue(event.name);
+      if (fnName === "highlight" || fnName === "click" || fnName === "navigate") {
+        this.walkthroughStarted = true;
+      }
+      await handleOaiFunctionCall(
+        event,
+        dc,
+        context,
+        isCurrent,
+        this.toolPacing,
+        this.walkthroughStarted && this.hasVisitorQuestion
+      );
     }
   }
 
@@ -1033,6 +1060,7 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
     }
     this.autoStepIndex = 1;
     this.hasVisitorQuestion = false;
+    this.walkthroughStarted = false;
     this.toolPacing.reset();
     cleanupWebRTCAudioSession(this.session);
     this.session = null;
