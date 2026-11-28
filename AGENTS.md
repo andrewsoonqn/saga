@@ -39,10 +39,11 @@ You are the main orchestrator. Own the clock, `SPEC.md`, integration, Cloud Run 
 
 ### Exact model specs (`delegate_task`)
 
-- **Bounded implementation workers (fast):** `providerInstanceId: "acpRegistry_devin"`, `model: "swe-2-1-medium"` (`options: { mode: "accept-edits", thought_level: "medium", speed: "standard" }`) — or Cloud SWE 2.1 via `providerInstanceId: "acpRegistry_devin_cloud"`, `model: "default"` (`options: { devin_version: "devin-swe21-medium" }`).
+- **Bounded implementation workers (fast):** `providerInstanceId: "acpRegistry_devin"`, `model: "swe-2-1-medium"` (`options: { mode: "accept-edits", thought_level: "low", speed: "standard" }`, `isolation: "shared"`). Keep each task to 1–3 files with tight line caps so it finishes in 2–4 min. Do not use Devin Cloud (`acpRegistry_devin_cloud`) tonight—local Devin ACP reuses our installed `node_modules/` and `.env.local` directly on `main`.
 - **Complex build / integration / architecture:** `providerInstanceId: "pi"`, `model: "openai-codex/gpt-6.2-sol"` (or `acpRegistry_devin` → `fusion-gpt-6-2-sol-high-sidekick-swe-2-1-medium`).
 - **Initial UI design pass (with reference):** `providerInstanceId: "antigravity"`, `model: "claude-opus-5-5"`.
-- **Visual judgment / orchestration / reviews:** `providerInstanceId: "antigravity"`, `model: "gemini-4-neon"`.
+- **Async fast adversarial reviews (non-blocking):** `providerInstanceId: "pi"`, `model: "openai-codex/gpt-6.2-astra"` (`options: { thinking: "low" }`, `role: "review"`, `mode: "async"`).
+- **Visual judgment / orchestration:** `providerInstanceId: "antigravity"`, `model: "gemini-4-neon"`.
 
 ## The 150-minute clock
 
@@ -75,3 +76,13 @@ Give each reviewer a target, timebox, and artifact. Return **what you saw → ev
 - Record mic and live UI together—no fake clicks or dubbed reactions. **Verify on the rough take that both your mic and Saga's browser audio are clearly audible.**
 - Keep a rough take of a verified build as insurance.
 - Open the submission form early and copy its exact requirements into `SPEC.md` (`## Submission Checklist`). Done = live public URL works without login, video matches build, and submission receipt is captured.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

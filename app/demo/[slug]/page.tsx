@@ -7,5 +7,5 @@ type DemoPageProps = {
 export default async function DemoPage({ params }: DemoPageProps) {
   const { slug } = await params;
 
-  return <SagaStage demoSlug={slug} />;
+  return <SagaStage slug={slug} />;
 }
