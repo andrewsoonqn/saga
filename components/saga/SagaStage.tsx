@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Mic, MicOff, PhoneOff, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Copy, Mic, MicOff, PhoneOff, RotateCcw } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -165,11 +165,12 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
   const [audioLevel, setAudioLevel] = useState(0);
   const [callSeconds, setCallSeconds] = useState(0);
   const [provider, setProvider] = useState(initialProvider);
-  const [entry, setEntryState] = useState<"welcome" | "choose" | "studio" | "walkthrough">("welcome");
+  const [entry, setEntryState] = useState<"welcome" | "choose" | "studio" | "studio-preview" | "walkthrough">("welcome");
+  const [copiedLink, setCopiedLink] = useState(false);
   const [joined, setJoinedState] = useState(false);
 
   const navigateView = useCallback(
-    (next: "welcome" | "choose" | "studio" | "walkthrough", nextProvider?: Provider) => {
+    (next: "welcome" | "choose" | "studio" | "studio-preview" | "walkthrough", nextProvider?: Provider) => {
       setEntryState(next);
       if (typeof window === "undefined") return;
       const url = new URL(window.location.href);
@@ -183,9 +184,9 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const readView = (): "welcome" | "choose" | "studio" | "walkthrough" => {
+    const readView = (): "welcome" | "choose" | "studio" | "studio-preview" | "walkthrough" => {
       const v = new URLSearchParams(window.location.search).get("view");
-      if (v === "choose" || v === "studio" || v === "walkthrough") return v;
+      if (v === "choose" || v === "studio" || v === "studio-preview" || v === "walkthrough") return v;
       return "welcome";
     };
     const initial = readView();
@@ -480,15 +481,13 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
 
   const voiceMode: VoiceMode = pendingConfirm
     ? "waiting"
-    : joined && muted
-      ? "muted"
-      : presence === "Speaking"
-        ? "speaking"
-        : presence === "Acting"
-          ? "acting"
-          : joined
-            ? "listening"
-            : "offline";
+    : presence === "Speaking" || audioLevel > 0.02
+      ? "speaking"
+      : presence === "Acting"
+        ? "acting"
+        : joined
+          ? "listening"
+          : "offline";
 
   const latest = log[0];
   const history = log.slice(1);
@@ -573,7 +572,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
               </section>
             </div>
           </section>
-        ) : (
+        ) : entry === "studio" ? (
           <section className="w-full max-w-2xl" aria-labelledby="studio-page-title">
             <div className="mb-4 flex items-center justify-between">
               <button
@@ -592,7 +591,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
               className={`${entryCard} flex flex-col gap-5`}
               onSubmit={(event) => {
                 event.preventDefault();
-                void joinSession();
+                navigateView("studio-preview");
               }}
             >
               <div className="flex items-center justify-between gap-2">
@@ -635,14 +634,123 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                   onClick={() => navigateView("choose")}
                   className={`inline-flex min-h-11 items-center rounded-lg border border-[#393D40] px-4 text-sm font-medium text-[#D5D9DB] transition-colors hover:bg-[#2A2E31] ${focusRing}`}
                 >
-                  Finish
+                  Cancel
                 </button>
                 <button type="submit" className={`${entryButton} gap-1.5`}>
-                  Try Saga Walkthrough
+                  Generate walkthrough
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </button>
               </div>
             </form>
+          </section>
+        ) : (
+          <section className="w-full max-w-2xl" aria-labelledby="studio-preview-title">
+            <div className="mb-4 flex items-center justify-between">
+              <button
+                type="button"
+                className={`inline-flex items-center gap-1.5 rounded px-1 py-0.5 text-sm text-[#BEC4C7] transition-colors hover:text-white ${focusRing}`}
+                onClick={() => navigateView("studio")}
+              >
+                <ArrowLeft className="size-4" aria-hidden="true" />
+                Edit brief
+              </button>
+              <button type="button" className={`rounded px-1 text-sm text-[#8A9094] hover:text-white ${focusRing}`} onClick={() => navigateView("welcome")}>
+                Home
+              </button>
+            </div>
+            <div className={`${entryCard} flex flex-col gap-5`}>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">Saga Studio · Preview</p>
+                  <h1 id="studio-preview-title" className="mt-1 text-2xl font-semibold tracking-tight">Relay Inbox rules walkthrough</h1>
+                </div>
+                <span className="rounded-full bg-[#151719] px-2.5 py-1 text-[11px] font-medium text-[#8FD3A8]">
+                  3 steps · 3 Q&As
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-[#323639] bg-[#151719] p-4">
+                <p className="text-xs font-medium text-[#8A9094]">Generated walkthrough steps</p>
+                <ol className="mt-3 flex flex-col gap-3">
+                  {[
+                    { title: "Start in draft-only mode", detail: "Highlight Publish Live and explain that changes stay in draft until approved.", target: "publish-live-btn" },
+                    { title: "Turn on auto-draft replies", detail: "Toggle Auto-draft replies on and confirm the observed state change.", target: "auto-draft-switch" },
+                    { title: "Check the external email guardrail", detail: "Switch to Inbox and spotlight an external thread held for human approval.", target: "preview-external-row" },
+                  ].map((item, index) => (
+                    <li key={item.target} className="flex items-start gap-3">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#2C3034] text-[11px] font-medium leading-none tabular-nums text-[#F5F6F4]">
+                        {index + 1}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[13px] font-medium leading-[20px] text-[#F5F6F4]">{item.title}</p>
+                          <span className="rounded bg-[#202326] px-1.5 py-0.5 font-mono text-[11px] text-[#9DB8EE]">{item.target}</span>
+                        </div>
+                        <p className="mt-0.5 text-[12px] leading-[17px] text-[#8A9094]">{item.detail}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div className="rounded-xl border border-[#323639] bg-[#151719] p-4">
+                <p className="text-xs font-medium text-[#8A9094]">Derived visitor Q&A from repo</p>
+                <dl className="mt-3 divide-y divide-white/8">
+                  {[
+                    {
+                      q: "What happens to external emails?",
+                      a: "External threads (customers, investors, vendors) stay held for human approval in the Inbox tab instead of sending automatically.",
+                    },
+                    {
+                      q: "Can Saga publish Inbox rules on its own?",
+                      a: "No. Publish Live is guarded by data-agent-confirm, so Saga pauses for explicit human confirmation before saving.",
+                    },
+                    {
+                      q: "What if a visitor asks a question mid-tour?",
+                      a: "Saga detours to show the answer in the live UI, preserves the remaining steps, and offers to resume.",
+                    },
+                  ].map((faq) => (
+                    <div key={faq.q} className="py-2.5 first:pt-0 last:pb-0">
+                      <dt className="text-[13px] font-medium text-[#F5F6F4]">{faq.q}</dt>
+                      <dd className="mt-0.5 text-[12px] leading-[17px] text-[#9AA0A4]">{faq.a}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#323639] bg-[#151719] px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-[#8A9094]">Walkthrough link</p>
+                  <p className="truncate font-mono text-[12px] text-[#D5D9DB]">saga.andrewsoonqn.chatgpt.site/demo/feature-preview</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText("https://saga.andrewsoonqn.chatgpt.site/demo/feature-preview?view=walkthrough");
+                    setCopiedLink(true);
+                    window.setTimeout(() => setCopiedLink(false), 1800);
+                  }}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#393D40] bg-[#202326] px-3 text-xs font-medium text-[#D5D9DB] transition-colors hover:bg-[#2A2E31] hover:text-white ${focusRing}`}
+                >
+                  {copiedLink ? <Check className="size-3.5 text-[#8FD3A8]" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
+                  {copiedLink ? "Copied" : "Copy link"}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => navigateView("choose")}
+                  className={`inline-flex min-h-11 items-center rounded-lg border border-[#393D40] px-4 text-sm font-medium text-[#D5D9DB] transition-colors hover:bg-[#2A2E31] ${focusRing}`}
+                >
+                  Done
+                </button>
+                <button type="button" onClick={() => void joinSession()} className={`${entryButton} gap-1.5`}>
+                  Open live walkthrough
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
           </section>
         )}
       </main>
