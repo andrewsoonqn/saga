@@ -654,14 +654,9 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
               </button>
             </div>
             <div className={`${entryCard} flex flex-col gap-5`}>
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">Saga Studio · Preview</p>
-                  <h1 id="studio-preview-title" className="mt-1 text-2xl font-semibold tracking-tight">Relay Inbox rules walkthrough</h1>
-                </div>
-                <span className="rounded-full bg-[#151719] px-2.5 py-1 text-[11px] font-medium text-[#8FD3A8]">
-                  3 steps · 3 Q&As
-                </span>
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">Saga Studio · Preview</p>
+                <h1 id="studio-preview-title" className="mt-1 text-2xl font-semibold tracking-tight">Relay Inbox rules walkthrough</h1>
               </div>
 
               <div className="rounded-xl border border-[#323639] bg-[#151719] p-4">
