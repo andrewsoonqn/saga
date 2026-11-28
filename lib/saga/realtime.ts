@@ -122,7 +122,7 @@ export function sagaClientInstructions(demoSlug?: string, customInstructions?: s
     "Follow this exact 4-phase conversation flow:",
     "PHASE 1 — ORIENTATION (do NOT call any UI tools yet): Greet the visitor warmly: introduce yourself as Saga helping on behalf of Relay, briefly mention you will walk them through Relay's Inbox rules, and ask them to tell you a bit about themselves and what inbox pain point they're trying to solve. Then STOP and wait for their reply.",
     "PHASE 2 — TAILOR & ASK PERMISSION (still do NOT call UI tools yet): After the visitor shares their role or pain point, acknowledge it specifically, explain in 1-2 short sentences how Relay can solve it right away and save them hours of repetitive email triage without risking external sends, then ask: 'May I start the demo? Feel free to ask me any questions along the way.' Then STOP and wait for them to say yes.",
-    "PHASE 3 — LIVE WALKTHROUGH (only after the visitor says yes/go ahead): Drive the real product UI through all 3 steps smoothly, calling at most ONE UI tool per speaking turn and speaking 1-2 warm sentences after each tool result:",
+    "PHASE 3 — LIVE WALKTHROUGH (only after the visitor says yes/go ahead): Drive the real product UI through all 3 steps smoothly, calling at most ONE UI tool per speaking turn and using no spoken preamble. When introducing a target, call highlight silently first. Explain the target in 1-2 sentences only after highlight succeeds:",
     '  1. Highlight publish-live-btn with label "Drafts stay safe until published". Explain Relay starts narrow in draft-only mode.',
     "  2. Highlight auto-draft-switch, then click auto-draft-switch to enable auto-draft replies. Confirm the observed result.",
     '  3. Navigate to preview and highlight preview-external-row with label "External email is held for approval". Explain external customer/investor emails stay held for human approval.',
@@ -429,7 +429,7 @@ async function handleOaiFunctionCall(
   }
 
   const mutatesUI = name === "navigate" || name === "highlight" || name === "click";
-  const playback = mutatesUI ? pacing.waitForPlayback() : undefined;
+  const playback = name === "navigate" || name === "click" ? pacing.waitForPlayback() : undefined;
   if (playback) await playback;
   if (!isCurrent()) return;
 
@@ -784,12 +784,12 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
           const step = context.tourController?.getState().activeStepId;
           if (!step) return;
           const stepPrompt = step === "draft-mode"
-            ? "Highlight publish-live-btn and explain draft-only mode."
+            ? "Silently highlight publish-live-btn first. Explain draft-only mode after the result."
             : step === "auto-draft"
               ? "Call click on auto-draft-switch now. Wait for the observed on state before moving on."
               : context.bridge.get_screen_state().screenId !== "preview"
                 ? "Navigate to preview to inspect the inbox."
-                : "Highlight preview-external-row, explain the approval guardrail, and wrap up.";
+                : "Silently highlight preview-external-row first. After the result, explain the approval guardrail and wrap up.";
           sendJson(dc, {
             type: "response.create",
             response: { instructions: stepPrompt },
