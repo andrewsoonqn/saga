@@ -168,8 +168,6 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
   const [entry, setEntryState] = useState<"welcome" | "choose" | "studio" | "studio-preview" | "walkthrough">("welcome");
   const [copiedLink, setCopiedLink] = useState(false);
   const [isSafari, setIsSafari] = useState(false);
-  const [caption, setCaption] = useState<{ role: "agent" | "user"; text: string; final: boolean } | null>(null);
-  const captionTimerRef = useRef<number | null>(null);
   const [joined, setJoinedState] = useState(false);
 
   const navigateView = useCallback(
@@ -427,23 +425,6 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
           }
         },
         onTranscript: (event) => {
-          const chunk = event.text;
-          if (chunk && (event.role === "agent" || event.role === "user")) {
-            const role = event.role;
-            setCaption((prev) => {
-              if (event.final) {
-                return { role, text: chunk.trim(), final: true };
-              }
-              if (prev && prev.role === role && !prev.final) {
-                return { role, text: prev.text + chunk, final: false };
-              }
-              return { role, text: chunk.trimStart(), final: false };
-            });
-            if (captionTimerRef.current) window.clearTimeout(captionTimerRef.current);
-            if (event.final) {
-              captionTimerRef.current = window.setTimeout(() => setCaption(null), 9000);
-            }
-          }
           if (event.role === "agent") {
             setPresence("Speaking");
             if (speakingTimerRef.current) window.clearTimeout(speakingTimerRef.current);
@@ -843,19 +824,6 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
               onAction={(entry) => remember({ ...entry, tool: entry.tool ?? "click" })}
             />
             <SpotlightOverlay containerRef={viewportRef} target={spotlight} />
-            {caption?.text ? (
-              <div
-                aria-live="polite"
-                className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex justify-center"
-              >
-                <p className="max-w-[92%] rounded-xl border border-white/10 bg-[#151719]/90 px-3.5 py-2 text-[13px] leading-[18px] text-[#F5F6F4] shadow-lg backdrop-blur-md">
-                  <span className={`mr-2 font-semibold ${caption.role === "agent" ? "text-[#A9C6FF]" : "text-[#8FD3A8]"}`}>
-                    {caption.role === "agent" ? "Saga" : "You"}
-                  </span>
-                  <span>{caption.text}</span>
-                </p>
-              </div>
-            ) : null}
           </div>
         </section>
 
