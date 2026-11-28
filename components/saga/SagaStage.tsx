@@ -460,7 +460,7 @@ export function SagaStage({ slug }: { slug: string }) {
                 role="alertdialog"
                 aria-labelledby="saga-approval-title"
                 aria-describedby="saga-approval-body"
-                className="saga-approval-in absolute left-1/2 top-4 z-50 w-[min(560px,calc(100%-32px))] -translate-x-1/2 overflow-hidden rounded-[12px] border border-[#3A3E41] bg-[#202326] text-[#F5F6F4] shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
+                className="saga-approval-in absolute inset-x-4 top-4 z-50 mx-auto max-w-[560px] overflow-hidden rounded-[12px] border border-[#3A3E41] bg-[#202326] text-[#F5F6F4] shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
               >
                 <div className="flex items-start gap-3 px-4 pb-3 pt-4">
                   <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#3A3220] text-[#E7C46A]">
