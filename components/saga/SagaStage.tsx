@@ -167,6 +167,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
   const [provider, setProvider] = useState(initialProvider);
   const [entry, setEntryState] = useState<"welcome" | "choose" | "studio" | "studio-preview" | "walkthrough">("welcome");
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isSafari, setIsSafari] = useState(false);
   const [joined, setJoinedState] = useState(false);
 
   const navigateView = useCallback(
@@ -184,6 +185,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    setIsSafari(/^((?!chrome|android|crios|fxios|edg).)*safari/i.test(window.navigator.userAgent));
     const readView = (): "welcome" | "choose" | "studio" | "studio-preview" | "walkthrough" => {
       const v = new URLSearchParams(window.location.search).get("view");
       if (v === "choose" || v === "studio" || v === "studio-preview" || v === "walkthrough") return v;
@@ -498,6 +500,14 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
       <main className="grid min-h-screen place-items-center bg-[#151719] px-5 py-10 text-[#F5F6F4] antialiased">
         {entry === "welcome" ? (
           <section aria-labelledby="welcome-title" className={`${entryCard} flex w-full max-w-xl flex-col gap-6`}>
+            {isSafari ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#8A6D2F]/50 bg-[#2A2316] px-3.5 py-2.5 text-[13px] leading-5 text-[#F1D592]"
+              >
+                This website works better in Chrome. Please use Chrome instead.
+              </div>
+            ) : null}
             <div>
               <h1 id="welcome-title" className="text-3xl font-semibold tracking-tight">This is a demo of Saga</h1>
               <p className="mt-3 text-sm leading-6 text-[#BEC4C7]">
