@@ -4,6 +4,7 @@ export type ScreenState = {
   screenId: string;
   title: string;
   targets: string[];
+  autoDraftOn: boolean;
   summary: string;
 };
 
@@ -271,20 +272,41 @@ export async function dispatchSagaTool(
   }
 
   try {
+    const tour = tourController?.getState();
+    const step = tour?.interrupted ? null : tour?.activeStepId;
     switch (call.name) {
       case "get_screen_state":
         return await stateOrError(bridge);
       case "navigate": {
         const screenId = stringArgument(args, "screenId", true);
+        if (step && screenId === "preview" && !bridge.get_screen_state().autoDraftOn) {
+          return { ok: false, screenId: bridge.get_screen_state().screenId, detail: "Auto-draft is still off. Click auto-draft-switch on Rules before continuing the walkthrough." };
+        }
         return await observedAction(bridge, () => bridge.navigate(screenId as string));
       }
       case "highlight": {
         const targetId = stringArgument(args, "targetId", true);
         const label = stringArgument(args, "label", false);
-        return await observedAction(bridge, () => bridge.highlight(targetId as string, label));
+        const result = await observedAction(bridge, () => bridge.highlight(targetId as string, label));
+        if (result.ok && step === tourController?.getState().activeStepId &&
+            ((step === "draft-mode" && targetId === "publish-live-btn") ||
+             (step === "external-guardrail" && targetId === "preview-external-row" && bridge.get_screen_state().autoDraftOn))) {
+          tourController?.advance();
+        }
+        return result;
       }
       case "click": {
         const targetId = stringArgument(args, "targetId", true);
+        if ((step === "auto-draft" || step === "external-guardrail") && targetId === "auto-draft-switch") {
+          const screen = bridge.get_screen_state();
+          const result = screen.screenId === "rules" && screen.autoDraftOn
+            ? { ok: true, screenId: screen.screenId, detail: "Observed: Auto-draft replies is already on." }
+            : await observedAction(bridge, () => bridge.click(targetId));
+          if (!result.ok) return result;
+          if (!bridge.get_screen_state().autoDraftOn) return { ...result, ok: false, detail: "Auto-draft replies is still off." };
+          if (tourController?.getState().activeStepId === "auto-draft") tourController.advance();
+          return result;
+        }
         return await observedAction(bridge, () => bridge.click(targetId as string));
       }
       case "start_detour":

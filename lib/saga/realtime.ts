@@ -625,7 +625,6 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
   private speechStartedAt: number | null = null;
   private lastMicSample = -Infinity;
   private generation = 0;
-  private autoStepIndex = 1;
   private autoAdvanceTimer: number | null = null;
   private hasVisitorQuestion = false;
   private walkthroughStarted = false;
@@ -774,21 +773,23 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
         this.walkthroughStarted &&
         !this.interrupted &&
         !this.isResponseActive &&
-        this.autoStepIndex <= 2 &&
+        !context.tourController?.getState().completed &&
         !context.tourController?.getState().interrupted
       ) {
-        const nextStep = this.autoStepIndex;
         if (this.autoAdvanceTimer) window.clearTimeout(this.autoAdvanceTimer);
         this.autoAdvanceTimer = window.setTimeout(() => {
           this.autoAdvanceTimer = null;
           if (!isCurrent() || this.interrupted || this.isResponseActive || dc.readyState !== "open") return;
           if (context.tourController?.getState().interrupted) return;
-          const stepPrompt =
-            nextStep === 1
-              ? "Continue smoothly to Step 2 of the walkthrough: highlight and click 'auto-draft-switch' to turn auto-draft replies on, then briefly explain what changed in English."
-              : "Continue smoothly to Step 3 of the walkthrough: call navigate('preview') and highlight('preview-external-row', 'External email is held for approval'), explain that external emails stay held for approval, and then ask: 'Do you have any more questions, or would you like to publish these rules live?'";
-          this.autoStepIndex = nextStep + 1;
-          context.tourController?.advance();
+          const step = context.tourController?.getState().activeStepId;
+          if (!step) return;
+          const stepPrompt = step === "draft-mode"
+            ? "Highlight publish-live-btn and explain draft-only mode."
+            : step === "auto-draft"
+              ? "Call click on auto-draft-switch now. Wait for the observed on state before moving on."
+              : context.bridge.get_screen_state().screenId !== "preview"
+                ? "Navigate to preview to inspect the inbox."
+                : "Highlight preview-external-row, explain the approval guardrail, and wrap up.";
           sendJson(dc, {
             type: "response.create",
             response: { instructions: stepPrompt },
@@ -833,7 +834,6 @@ class OpenAIRealtimeConnection implements RealtimeProviderAdapter {
       window.clearTimeout(this.autoAdvanceTimer);
       this.autoAdvanceTimer = null;
     }
-    this.autoStepIndex = 1;
     this.hasVisitorQuestion = false;
     this.walkthroughStarted = false;
     this.toolPacing.reset();
@@ -885,7 +885,6 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
   private session: WebRTCAudioSession | null = null;
   private audioContext: AudioContext | null = null;
   private generation = 0;
-  private autoStepIndex = 1;
   private autoAdvanceTimer: number | null = null;
   private hasVisitorQuestion = false;
   private walkthroughStarted = false;
@@ -1058,7 +1057,6 @@ class InworldRealtimeConnection implements RealtimeProviderAdapter {
       window.clearTimeout(this.autoAdvanceTimer);
       this.autoAdvanceTimer = null;
     }
-    this.autoStepIndex = 1;
     this.hasVisitorQuestion = false;
     this.walkthroughStarted = false;
     this.toolPacing.reset();

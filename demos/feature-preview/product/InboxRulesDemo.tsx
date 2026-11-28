@@ -27,7 +27,7 @@ export interface InboxRulesDemoProps {
   onAction?: (entry: Result & { tool?: string }) => void;
 }
 export interface InboxRulesDemoHandle {
-  get_screen_state(): { screenId: string; title: string; targets: string[]; summary: string };
+  get_screen_state(): { screenId: string; title: string; targets: string[]; autoDraftOn: boolean; summary: string };
   navigate(screenId: string): Result; highlight(targetId: string, label?: string): Result;
   click(targetId: string): Promise<Result>; reset(): void;
 }
@@ -242,7 +242,7 @@ export const InboxRulesDemo = React.forwardRef<InboxRulesDemoHandle, InboxRulesD
       const summary = stateRef.current.screen === "rules"
         ? `${stateRef.current.published ? "Published live" : "Draft mode"}. Auto-draft is ${stateRef.current.autoDraft ? "on" : "off"}; external approval is ${stateRef.current.externalApproval ? "on" : "off"}.`
         : emails.map((email) => `${email.subject}: ${outcome(email.kind, stateRef.current.autoDraft, stateRef.current.externalApproval)}`).join("; ");
-      return { screenId: current.id, title: current.title, targets: current.targets.map((target) => target.id), summary };
+      return { screenId: current.id, autoDraftOn: stateRef.current.autoDraft, title: current.title, targets: current.targets.map((target) => target.id), summary };
     },
     navigate, highlight, click, reset,
   }));

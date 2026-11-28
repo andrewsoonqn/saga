@@ -20,7 +20,7 @@ import { InboxRulesDemo } from "@/demos/feature-preview/product/InboxRulesDemo";
 import { SagaRealtimeClient, type SagaVoiceProvider } from "@/lib/saga/realtime";
 import { createTourController } from "@/lib/saga/tour";
 
-type ScreenState = { screenId: string; title: string; targets: string[]; summary: string };
+type ScreenState = { screenId: string; title: string; targets: string[]; autoDraftOn: boolean; summary: string };
 type ActionResult = { ok: boolean; screenId: string; detail: string };
 type PendingConfirm = { message: string; expiresAt?: number; resolve: (approved: boolean) => void };
 type SpotlightTarget = { targetId: string; label?: string };
