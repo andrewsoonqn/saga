@@ -164,8 +164,46 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
   const [audioLevel, setAudioLevel] = useState(0);
   const [callSeconds, setCallSeconds] = useState(0);
   const [provider, setProvider] = useState(initialProvider);
-  const [entry, setEntry] = useState<"welcome" | "chooser" | "stage">("welcome");
+  const [entry, setEntryState] = useState<"welcome" | "choose" | "studio" | "walkthrough">("welcome");
   const [joined, setJoinedState] = useState(false);
+
+  const navigateView = useCallback(
+    (next: "welcome" | "choose" | "studio" | "walkthrough", nextProvider?: Provider) => {
+      setEntryState(next);
+      if (typeof window === "undefined") return;
+      const url = new URL(window.location.href);
+      if (next === "welcome") url.searchParams.delete("view");
+      else url.searchParams.set("view", next);
+      url.searchParams.set("provider", nextProvider ?? provider);
+      window.history.pushState({ view: next }, "", `${url.pathname}${url.search}`);
+    },
+    [provider]
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const readView = (): "welcome" | "choose" | "studio" | "walkthrough" => {
+      const v = new URLSearchParams(window.location.search).get("view");
+      if (v === "choose" || v === "studio" || v === "walkthrough") return v;
+      return "welcome";
+    };
+    const initial = readView();
+    if (initial !== "welcome") setEntryState(initial);
+
+    const onPopState = () => {
+      const next = readView();
+      if (next !== "walkthrough" && joinedRef.current) {
+        realtimeRef.current?.disconnect();
+        joinedRef.current = false;
+        setJoinedState(false);
+        setConnecting(false);
+        setPresence("Ready");
+      }
+      setEntryState(next);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   useEffect(() => {
     if (!joined) {
@@ -349,7 +387,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
   const joinSession = async (overrideProvider?: Provider) => {
     const activeProvider = overrideProvider ?? provider;
     // Mount the bridge before connecting, without leaving the Join click handler.
-    flushSync(() => setEntry("stage"));
+    flushSync(() => navigateView("walkthrough", activeProvider));
     const bridge = demoRef.current;
     if (!bridge) return;
     setSessionError(null);
@@ -455,7 +493,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
   const history = log.slice(1);
   const activeIndex = steps.findIndex((step) => step.state === "active");
 
-  if (entry !== "stage") {
+  if (entry !== "walkthrough") {
     return (
       <main className="grid min-h-screen place-items-center bg-[#151719] px-5 py-10 text-[#F5F6F4] antialiased">
         {entry === "welcome" ? (
@@ -467,6 +505,9 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                 Ask a question and Saga answers by changing what you see on screen.
               </p>
             </div>
+            <p className="text-sm leading-6 text-[#BEC4C7]">
+              Saga is powered by OpenAI, ElevenLabs, and Inworld realtime models. Which one are you most interested in?
+            </p>
             <div role="radiogroup" aria-label="Voice provider" className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               {providers.map(({ id, label }) => {
                 const selected = provider === id;
@@ -489,81 +530,107 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
                 );
               })}
             </div>
-            <button type="button" className={`${entryButton} self-start`} onClick={() => setEntry("chooser")}>
+            <button type="button" className={`${entryButton} self-start`} onClick={() => navigateView("choose")}>
               Continue
             </button>
           </section>
-        ) : (
-          <section className="w-full max-w-5xl" aria-labelledby="chooser-title">
-            <button type="button" className={`mb-4 rounded px-1 text-sm text-[#BEC4C7] hover:text-white ${focusRing}`} onClick={() => setEntry("welcome")}>
-              Back
+        ) : entry === "choose" ? (
+          <section className="w-full max-w-3xl" aria-labelledby="chooser-title">
+            <button type="button" className={`mb-4 rounded px-1 text-sm text-[#BEC4C7] hover:text-white ${focusRing}`} onClick={() => navigateView("welcome")}>
+              ← Back
             </button>
-            <h1 id="chooser-title" className="mb-5 text-3xl font-semibold tracking-tight">Choose your view</h1>
+            <h1 id="chooser-title" className="mb-5 text-3xl font-semibold tracking-tight">Explore Saga</h1>
             <div className="grid gap-4 md:grid-cols-2">
-              <form
-                aria-labelledby="setup-title"
-                className={`${entryCard} flex min-w-0 flex-col gap-4`}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  setEntry("stage");
-                }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">Saga Studio</p>
-                    <h2 id="setup-title" className="mt-1 text-xl font-semibold">Build a product walkthrough</h2>
-                  </div>
-                  <span className="rounded-full bg-[#151719] px-2.5 py-1 text-[11px] font-medium text-[#8FD3A8]">
-                    WebMCP detected
-                  </span>
-                </div>
-                <div className="rounded-xl border border-[#323639] bg-[#151719] p-3.5">
-                  <div className="flex items-center justify-between text-xs text-[#8A9094]">
-                    <span>Repository</span>
-                    <span className="font-mono text-[#BEC4C7]">main · 2 screens · 3 controls</span>
-                  </div>
-                  <input
-                    type="url"
-                    name="repository"
-                    aria-label="GitHub repository"
-                    defaultValue="https://github.com/relay-hq/relay"
-                    className={`mt-2 h-9 w-full rounded-lg border border-[#393D40] bg-[#202326] px-3 font-mono text-[13px] text-[#F5F6F4] ${focusRing}`}
-                  />
-                </div>
-                <div className="rounded-xl border border-[#323639] bg-[#151719] p-3.5">
-                  <div className="flex items-center justify-between text-xs text-[#8A9094]">
-                    <span>Demo brief</span>
-                    <span className="font-mono text-[#BEC4C7]">brief.md</span>
-                  </div>
-                  <textarea
-                    rows={2}
-                    aria-label="Demo brief"
-                    defaultValue="Walk visitors through Relay Inbox rules: start in draft mode, turn on auto-draft replies, show external approval guardrail, pause before Publish Live."
-                    className={`mt-2 w-full resize-none rounded-lg border border-[#393D40] bg-[#202326] px-3 py-2 text-[13px] leading-5 text-[#D5D9DB] ${focusRing}`}
-                  />
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-[#8A9094]">
-                  <span>Shareable link: <span className="font-mono text-[#D5D9DB]">/demo/feature-preview</span></span>
-                  <button type="submit" className={entryButton}>Open live studio</button>
-                </div>
-              </form>
-              <section aria-labelledby="visitor-title" className={`${entryCard} flex min-w-0 flex-col gap-5`}>
+              <section aria-labelledby="studio-card-title" className={`${entryCard} flex min-w-0 flex-col gap-5`}>
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">Visitor</p>
-                  <h2 id="visitor-title" className="mt-1 text-xl font-semibold">Join Relay walkthrough</h2>
+                  <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">For product teams</p>
+                  <h2 id="studio-card-title" className="mt-1.5 text-2xl font-semibold tracking-tight">Saga Studio</h2>
                 </div>
                 <p className="text-sm leading-6 text-[#BEC4C7]">
-                  You're joining a live Saga session for Relay. Saga will walk you through Inbox rules on the real interface and answer your questions by showing them on screen.
+                  Connect your product repo and a short brief to turn real UI components into a shareable voice walkthrough.
                 </p>
-                <div className="rounded-xl border border-[#323639] bg-[#151719] p-4 text-sm">
-                  <p className="font-medium text-[#F5F6F4]">3-step live tour</p>
-                  <p className="mt-1 text-[13px] text-[#AAB0B3]">Draft-only defaults, auto-draft toggle, and external email approvals. Interrupt anytime with a question.</p>
+                <button type="button" className={`${entryButton} mt-auto self-start`} onClick={() => navigateView("studio")}>
+                  Demo
+                </button>
+              </section>
+              <section aria-labelledby="walkthrough-card-title" className={`${entryCard} flex min-w-0 flex-col gap-5`}>
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">For visitors</p>
+                  <h2 id="walkthrough-card-title" className="mt-1.5 text-2xl font-semibold tracking-tight">Saga Walkthrough</h2>
                 </div>
+                <p className="text-sm leading-6 text-[#BEC4C7]">
+                  Join a live voice session where Saga drives Relay on screen, answers questions mid-tour, and pauses before publishing.
+                </p>
                 <button type="button" className={`${entryButton} mt-auto self-start`} onClick={() => void joinSession()}>
-                  Join demo
+                  Demo
                 </button>
               </section>
             </div>
+          </section>
+        ) : (
+          <section className="w-full max-w-2xl" aria-labelledby="studio-page-title">
+            <div className="mb-4 flex items-center justify-between">
+              <button type="button" className={`rounded px-1 text-sm text-[#BEC4C7] hover:text-white ${focusRing}`} onClick={() => navigateView("choose")}>
+                ← Back
+              </button>
+              <button type="button" className={`rounded px-1 text-sm text-[#8A9094] hover:text-white ${focusRing}`} onClick={() => navigateView("welcome")}>
+                Home
+              </button>
+            </div>
+            <form
+              className={`${entryCard} flex flex-col gap-5`}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void joinSession();
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wider text-[#8A9094]">Saga Studio</p>
+                  <h1 id="studio-page-title" className="mt-1 text-2xl font-semibold tracking-tight">Relay Inbox rules</h1>
+                </div>
+                <span className="rounded-full bg-[#151719] px-2.5 py-1 text-[11px] font-medium text-[#8FD3A8]">
+                  WebMCP ready
+                </span>
+              </div>
+              <div className="rounded-xl border border-[#323639] bg-[#151719] p-3.5">
+                <div className="flex items-center justify-between text-xs text-[#8A9094]">
+                  <span>Repository</span>
+                  <span className="font-mono text-[#BEC4C7]">main · 2 screens · 3 controls</span>
+                </div>
+                <input
+                  type="url"
+                  name="repository"
+                  aria-label="GitHub repository"
+                  defaultValue="https://github.com/relay-hq/relay"
+                  className={`mt-2 h-9 w-full rounded-lg border border-[#393D40] bg-[#202326] px-3 font-mono text-[13px] text-[#F5F6F4] ${focusRing}`}
+                />
+              </div>
+              <div className="rounded-xl border border-[#323639] bg-[#151719] p-3.5">
+                <div className="flex items-center justify-between text-xs text-[#8A9094]">
+                  <span>Demo brief</span>
+                  <span className="font-mono text-[#BEC4C7]">brief.md</span>
+                </div>
+                <textarea
+                  rows={2}
+                  aria-label="Demo brief"
+                  defaultValue="Walk visitors through Relay Inbox rules: start in draft mode, turn on auto-draft replies, show external approval guardrail, pause before Publish Live."
+                  className={`mt-2 w-full resize-none rounded-lg border border-[#393D40] bg-[#202326] px-3 py-2 text-[13px] leading-5 text-[#D5D9DB] ${focusRing}`}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => navigateView("choose")}
+                  className={`inline-flex min-h-11 items-center rounded-lg border border-[#393D40] px-4 text-sm font-medium text-[#D5D9DB] transition-colors hover:bg-[#2A2E31] ${focusRing}`}
+                >
+                  Finish
+                </button>
+                <button type="submit" className={entryButton}>
+                  Try Saga Walkthrough →
+                </button>
+              </div>
+            </form>
           </section>
         )}
       </main>
@@ -801,7 +868,7 @@ export function SagaStage({ slug, initialProvider }: { slug: string; initialProv
             type="button"
             onClick={() => {
               resetDemo();
-              setEntry("chooser");
+              navigateView("choose");
             }}
             className={`${dockButton} bg-[#3A2225] text-[#F2B8BE] hover:bg-[#45282C]`}
           >
